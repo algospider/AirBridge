@@ -6,6 +6,9 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.content.pm.ShortcutInfo
+import android.content.pm.ShortcutManager
+import android.graphics.drawable.Icon
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -66,6 +69,9 @@ class MainActivity : ComponentActivity() {
         }
 
         refreshAndMaybeStart(forceAutoConnect = true)
+        if (intent?.action == ACTION_OPEN_MAC_DRIVE) {
+            openMacInSystemFiles()
+        }
 
         setContent {
             MaterialTheme(
@@ -104,6 +110,7 @@ class MainActivity : ComponentActivity() {
                         AirBridgeApp.updateState { it.copy(hideDropFromGallery = hide) }
                     },
                     onOpenSystemFiles = { openMacInSystemFiles() },
+                    onPinMacDrive = { pinMacDriveShortcut() },
                     onRefreshStats = { refreshStorageStatsAsync() },
                     onPickFileForMacUpload = { callback ->
                         onUploadUriReady = callback
@@ -124,8 +131,12 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        setIntent(intent)
         pausedInSession = false
         refreshAndMaybeStart(forceAutoConnect = true)
+        if (intent.action == ACTION_OPEN_MAC_DRIVE) {
+            openMacInSystemFiles()
+        }
     }
 
     override fun onResume() {
@@ -191,7 +202,29 @@ class MainActivity : ComponentActivity() {
             } catch (_: Throwable) {
             }
         }
-        Toast.makeText(this, "Open Files app -> Browse -> AirBridge · Mac", Toast.LENGTH_LONG).show()
+        Toast.makeText(this, "Open System Files -> Browse -> Mac · ${AirBridgeApp.state.value.macPeer.name}", Toast.LENGTH_LONG).show()
+    }
+
+    private fun pinMacDriveShortcut() {
+        val sm = getSystemService(ShortcutManager::class.java) ?: return
+        if (!sm.isRequestPinShortcutSupported) {
+            Toast.makeText(this, "Long-press AirBridge icon -> Mac Drive", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val info = ShortcutInfo.Builder(this, "mac_drive_pinned")
+            .setShortLabel(getString(R.string.shortcut_mac_drive_short))
+            .setLongLabel(getString(R.string.shortcut_mac_drive_long))
+            .setIcon(Icon.createWithResource(this, R.mipmap.ic_launcher))
+            .setIntent(
+                Intent(ACTION_OPEN_MAC_DRIVE)
+                    .setClassName(packageName, MainActivity::class.java.name)
+            )
+            .build()
+        sm.requestPinShortcut(info, null)
+    }
+
+    companion object {
+        const val ACTION_OPEN_MAC_DRIVE = "com.algospider.airbridge.OPEN_MAC_DRIVE"
     }
 
     private fun openStoragePermission() {

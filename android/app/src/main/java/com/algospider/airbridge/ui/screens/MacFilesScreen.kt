@@ -17,6 +17,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.AddToHomeScreen
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.ChevronRight
@@ -60,6 +61,7 @@ fun MacFilesScreen(
     onNavigate: (String) -> Unit,
     onCycleSort: () -> Unit,
     onOpenSystemFiles: () -> Unit,
+    onPinMacDrive: () -> Unit,
     onUpload: () -> Unit,
     onDownloadFile: (MacEntry) -> Unit,
     onRetry: () -> Unit,
@@ -206,16 +208,34 @@ fun MacFilesScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Icon(Icons.Rounded.FolderOpen, contentDescription = null, tint = AirGlassTokens.Accent, modifier = Modifier.size(16.dp))
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Icon(Icons.Rounded.FolderOpen, contentDescription = null, tint = AirGlassTokens.Accent, modifier = Modifier.size(16.dp))
+                                Text(
+                                    "Open Mac drive in System Files",
+                                    color = AirGlassTokens.Accent,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
                             Text(
-                                "Open Mac drive inside Android Files app",
-                                color = AirGlassTokens.Accent,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium
+                                "Mounts beside Internal Storage in System Files & pickers (Files by Google limits non-root drives)",
+                                color = AirGlassTokens.TextMuted,
+                                fontSize = 11.sp
                             )
                         }
-                        Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = AirGlassTokens.Accent, modifier = Modifier.size(16.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Box(
+                                modifier = Modifier
+                                    .size(30.dp)
+                                    .frostedGlass(CircleShape, fill = AirGlassTokens.GlassFillSubtle, topGlowRadiusDp = 15.dp)
+                                    .clickable(onClick = onPinMacDrive),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(Icons.AutoMirrored.Rounded.AddToHomeScreen, contentDescription = "Pin Mac Drive to Home", tint = AirGlassTokens.TextSecondary, modifier = Modifier.size(15.dp))
+                            }
+                            Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = AirGlassTokens.Accent, modifier = Modifier.size(16.dp))
+                        }
                     }
                     GlassHairline()
                 }

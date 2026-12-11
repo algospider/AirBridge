@@ -29,7 +29,7 @@ Download the latest binaries directly from **[GitHub Releases](https://github.co
 
 - **Dual Wireless Storage Access**
   - **Mac → Phone**: Mount Android storage natively in Finder at `~/Phone` over loopback-authenticated **WebDAV Class 2** (streaming 128 KB chunks cleanly without buffering multi-GB videos in RAM), or browse/transfer side-by-side in the **Dual Files** view with shared **A-Z / Newest / Largest** sorting.
-  - **Phone → Mac**: Browse Mac folders directly inside Android's system **Files** app (`MacDocumentsProvider`, `com.algospider.airbridge.documents`) using on-demand HTTP `Range` streaming (`StorageManager.openProxyFileDescriptor` over HTTP/1.1 keep-alive), or manage files in AirBridge's **Mac Files** tab.
+  - **Phone → Mac**: Browse Mac folders natively inside Android's **System Files (`DocumentsUI`)** app and standard Android file pickers (`MacDocumentsProvider`, `com.algospider.airbridge.documents`) alongside Internal Storage — with total/free capacity reporting, filename search (`/api/v1/mac/search`), rename, on-demand HTTP `Range` streaming (`StorageManager.openProxyFileDescriptor`), and a pinnable **Mac Drive** home shortcut — or inside AirBridge's **Mac Files** tab. *(Note: Google's separate Play Store "Files by Google" app restricts third-party non-root `DocumentsProvider` drives, whereas Android System Files, KansoLauncher `>files`, and Android app file pickers display Mac storage directly.)*
 - **`.nomedia` Privacy & Zero Unwanted Media Backup**
   - Sync skips nested directories marked with `.nomedia` as well as `.thumbnails`.
   - Accessing Mac files through Android's system **Files** provider keeps them on your Mac — never scanned into Gallery or backed up to Google Photos.

@@ -2,6 +2,13 @@
 
 All notable changes to **AirBridge** follow [Semantic Versioning](https://semver.org/).
 
+## [2.3.0] - 2026-12-12
+
+### Improved
+- **Local-Drive-Class Android System Files Provider (`MacDocumentsProvider`)**: Added `Root.FLAG_LOCAL_ONLY`, `Root.FLAG_SUPPORTS_SEARCH`, `Root.COLUMN_MIME_TYPES = "*/*"`, and `Root.COLUMN_CAPACITY_BYTES` alongside `AVAILABLE_BYTES` so paired Mac storage displays full capacity and works inside `EXTRA_LOCAL_ONLY` app pickers and System Files (`DocumentsUI`) alongside Internal Storage.
+- **Native Search & Rename in System Files**: Added `/api/v1/mac/search` and `/api/v1/mac/rename` endpoints in `MacShareServer` backed by `querySearchDocuments` and `renameDocument` in `MacDocumentsProvider`.
+- **One-Tap Mac Drive Shortcut**: Added static launcher shortcut (`Mac Drive`) + home-screen pin action (`ShortcutManager.requestPinShortcut`) opening System Files straight to your Mac storage.
+
 ## [2.2.1] - 2026-12-12
 
 ### Fixed

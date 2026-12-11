@@ -66,6 +66,7 @@ class MacDocumentsProvider : DocumentsProvider() {
         val token = BridgeConfig.getOrCreateToken(ctx)
 
         var freeBytes = -1L
+        var totalBytes = -1L
         var isLive = false
         var macLabel = peer.name.ifBlank { "Mac" }
 
@@ -75,6 +76,7 @@ class MacDocumentsProvider : DocumentsProvider() {
                 if (info != null) {
                     isLive = true
                     freeBytes = info.optLong("freeBytes", -1L)
+                    totalBytes = info.optLong("totalBytes", -1L)
                     macLabel = info.optString("name", macLabel).ifBlank { macLabel }
                 }
             } catch (_: Throwable) {
@@ -85,19 +87,30 @@ class MacDocumentsProvider : DocumentsProvider() {
         cursor.newRow().apply {
             add(Root.COLUMN_ROOT_ID, ROOT_ID)
             add(Root.COLUMN_DOCUMENT_ID, docIdForPath(""))
-            add(Root.COLUMN_TITLE, "AirBridge · $macLabel")
+            add(Root.COLUMN_TITLE, "Mac · $macLabel")
+            add(Root.COLUMN_MIME_TYPES, "*/*")
             add(
                 Root.COLUMN_SUMMARY,
                 when {
-                    isLive -> "${peer.host} · Wireless · No media backup"
+                    isLive -> "${peer.host} · Wireless Mac Drive · No photo backup"
                     peer.isConfigured -> "${peer.host} · Offline — open AirBridge on Mac"
                     else -> "Not paired — open AirBridge on Mac"
                 }
             )
-            add(Root.COLUMN_FLAGS, Root.FLAG_SUPPORTS_CREATE or Root.FLAG_SUPPORTS_IS_CHILD)
+            add(
+                Root.COLUMN_FLAGS,
+                Root.FLAG_LOCAL_ONLY or
+                    Root.FLAG_SUPPORTS_CREATE or
+                    Root.FLAG_SUPPORTS_IS_CHILD or
+                    Root.FLAG_SUPPORTS_SEARCH
+            )
+            add(Root.COLUMN_QUERY_ARGS, DocumentsContract.QUERY_ARG_DISPLAY_NAME)
             add(Root.COLUMN_ICON, R.mipmap.ic_launcher)
             if (freeBytes >= 0L) {
                 add(Root.COLUMN_AVAILABLE_BYTES, freeBytes)
+            }
+            if (totalBytes > 0L) {
+                add(Root.COLUMN_CAPACITY_BYTES, totalBytes)
             }
         }
         return cursor
@@ -230,6 +243,75 @@ class MacDocumentsProvider : DocumentsProvider() {
         val parentRel = rel.substringBeforeLast('/', "")
         invalidateCache(parentRel, rel)
         notifyParent(ctx, docIdForPath(parentRel))
+    }
+
+    override fun renameDocument(documentId: String?, displayName: String?): String {
+        val ctx = context ?: throw FileNotFoundException("No context")
+        val rel = relPathFromDocId(documentId)
+        val safeName = displayName?.replace("/", "_")?.trim().orEmpty()
+        if (rel.isEmpty() || !rel.contains('/') || safeName.isEmpty()) {
+            throw FileNotFoundException("Cannot rename root or empty name")
+        }
+        val peer = BridgeConfig.getMacPeer(ctx)
+        if (!peer.isConfigured) throw FileNotFoundException("Mac offline")
+        val token = BridgeConfig.getOrCreateToken(ctx)
+
+        val payload = JSONObject().put("path", rel).put("name", safeName).toString().toByteArray(Charsets.UTF_8)
+        val conn = openHttp(peer, token, "/api/v1/mac/rename", "POST", 8000).apply {
+            doOutput = true
+            setRequestProperty("Content-Type", "application/json")
+            setFixedLengthStreamingMode(payload.size.toLong())
+        }
+        val newRel = try {
+            conn.outputStream.use { it.write(payload) }
+            if (conn.responseCode >= 300) throw FileNotFoundException("rename HTTP ${conn.responseCode}")
+            JSONObject(conn.inputStream.bufferedReader().readText()).getString("path")
+        } finally {
+            conn.disconnect()
+        }
+        val parentRel = rel.substringBeforeLast('/', "")
+        invalidateCache(parentRel, rel)
+        invalidateCache(parentRel, newRel)
+        notifyParent(ctx, docIdForPath(parentRel))
+        return docIdForPath(newRel)
+    }
+
+    override fun querySearchDocuments(
+        rootId: String,
+        projection: Array<out String>?,
+        queryArgs: Bundle
+    ): Cursor {
+        val displayQuery = queryArgs.getString(DocumentsContract.QUERY_ARG_DISPLAY_NAME).orEmpty()
+        if (displayQuery.isBlank()) {
+            return MatrixCursor(resolveDocProjection(projection))
+        }
+        return querySearchDocuments(rootId, displayQuery, projection)
+    }
+
+    override fun querySearchDocuments(
+        rootId: String?,
+        query: String?,
+        projection: Array<out String>?
+    ): Cursor {
+        val ctx = context ?: return MatrixCursor(resolveDocProjection(projection))
+        val cursor = MatrixCursor(resolveDocProjection(projection))
+        val q = query?.trim().orEmpty()
+        val peer = BridgeConfig.getMacPeer(ctx)
+        if (q.isEmpty() || !peer.isConfigured) return cursor
+        val token = BridgeConfig.getOrCreateToken(ctx)
+        val enc = URLEncoder.encode(q, "UTF-8")
+        val conn = openHttp(peer, token, "/api/v1/mac/search?q=$enc", "GET", 8000)
+        try {
+            if (conn.responseCode >= 300) return cursor
+            val arr = JSONObject(conn.inputStream.bufferedReader().readText()).getJSONArray("entries")
+            for (i in 0 until arr.length()) {
+                addRow(cursor, parseStatObj(arr.getJSONObject(i)))
+            }
+        } catch (_: Throwable) {
+        } finally {
+            conn.disconnect()
+        }
+        return cursor
     }
 
     override fun openDocument(
@@ -451,12 +533,13 @@ class MacDocumentsProvider : DocumentsProvider() {
     }
 
     private fun addRow(cursor: MatrixCursor, item: RemoteStat) {
+        val nested = item.path.contains('/')
         val flags = if (item.isDir) {
             Document.FLAG_DIR_SUPPORTS_CREATE or
-                (if (item.path.contains('/')) Document.FLAG_SUPPORTS_DELETE else 0)
+                (if (nested) Document.FLAG_SUPPORTS_DELETE or Document.FLAG_SUPPORTS_RENAME else 0)
         } else {
             Document.FLAG_SUPPORTS_WRITE or
-                (if (item.path.contains('/')) Document.FLAG_SUPPORTS_DELETE else 0)
+                (if (nested) Document.FLAG_SUPPORTS_DELETE or Document.FLAG_SUPPORTS_RENAME else 0)
         }
         cursor.newRow().apply {
             add(Document.COLUMN_DOCUMENT_ID, docIdForPath(item.path))
@@ -512,7 +595,9 @@ class MacDocumentsProvider : DocumentsProvider() {
             Root.COLUMN_TITLE,
             Root.COLUMN_SUMMARY,
             Root.COLUMN_DOCUMENT_ID,
-            Root.COLUMN_AVAILABLE_BYTES
+            Root.COLUMN_AVAILABLE_BYTES,
+            Root.COLUMN_CAPACITY_BYTES,
+            Root.COLUMN_QUERY_ARGS
         )
 
         private val DEFAULT_DOC_PROJECTION = arrayOf(

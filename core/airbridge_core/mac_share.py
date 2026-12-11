@@ -13,6 +13,7 @@ import socket
 import sys
 import threading
 import urllib.parse
+from collections import deque
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
@@ -129,6 +130,58 @@ def stat_mac_entry(share_root: Path, rel: str) -> Optional[Dict[str, Any]]:
         "mtimeMs": int(st.st_mtime * 1000),
         "mime": "vnd.android.document/directory" if is_dir else (mime or "application/octet-stream"),
     }
+
+
+def search_mac_entries(share_root: Path, query: str, limit: int = 80) -> List[Dict[str, Any]]:
+    """Breadth-first case-insensitive search so shallow folders and user files match before deep caches."""
+    q = query.strip().lower()
+    if not q:
+        return []
+    skip_search_dirs = {"node_modules", ".venv", "venv", ".gradle", "build", "Pods", "DerivedData", "__pycache__", ".Trash"}
+    root_resolved = share_root.resolve()
+    matches: List[Dict[str, Any]] = []
+    seen_paths = set()
+    queue: deque[Tuple[Path, Tuple[str, ...]]] = deque([(root_resolved, ())])
+    visited = 0
+
+    while queue and len(matches) < limit and visited < 8000:
+        cur, rel_dir = queue.popleft()
+        try:
+            children = sorted(cur.iterdir(), key=lambda p: (not p.is_dir(), p.name.startswith("."), p.name.lower()))
+        except OSError:
+            continue
+        for child in children:
+            visited += 1
+            if visited > 8000:
+                break
+            name = child.name
+            if is_ignored_name(name):
+                continue
+            rel_parts = rel_dir + (name,)
+            if is_sensitive_mac_path(rel_parts):
+                continue
+            try:
+                is_dir = child.is_dir()
+                st = child.stat()
+            except OSError:
+                continue
+            rel_posix = "/".join(rel_parts)
+            if q in name.lower() and rel_posix not in seen_paths:
+                seen_paths.add(rel_posix)
+                mime, _ = mimetypes.guess_type(name)
+                matches.append({
+                    "name": name,
+                    "path": rel_posix,
+                    "isDir": is_dir,
+                    "size": 0 if is_dir else st.st_size,
+                    "mtimeMs": int(st.st_mtime * 1000),
+                    "mime": "vnd.android.document/directory" if is_dir else (mime or "application/octet-stream"),
+                })
+                if len(matches) >= limit:
+                    break
+            if is_dir and name not in skip_search_dirs and not (not rel_dir and name.startswith(".")):
+                queue.append((child, rel_parts))
+    return matches
 
 
 class MacShareServer:
@@ -307,6 +360,10 @@ class MacShareServer:
                         return
                     self._send_json(200, {"path": rel.strip("/"), "entries": entries})
                     return
+                if parsed.path == "/api/v1/mac/search":
+                    q_term = qs.get("q", [""])[0]
+                    self._send_json(200, {"query": q_term, "entries": search_mac_entries(share_root, q_term)})
+                    return
                 if parsed.path == "/api/v1/mac/file":
                     target = resolve_safe_mac_path(share_root, rel)
                     if target is None or not target.exists() or not target.is_file():
@@ -381,6 +438,39 @@ class MacShareServer:
                     target.mkdir(parents=True, exist_ok=True)
                     self._send_json(200, {"ok": True})
                     return
+                if parsed.path == "/api/v1/mac/rename":
+                    length = int(self.headers.get("Content-Length", "0") or "0")
+                    raw = self.rfile.read(length) if length > 0 else b"{}"
+                    try:
+                        payload = json.loads(raw.decode("utf-8"))
+                    except Exception:
+                        self._send_json(400, {"error": "Invalid JSON"})
+                        return
+                    rel = str(payload.get("path", "")).strip("/")
+                    new_name = str(payload.get("name", "")).strip()
+                    if not new_name or "/" in new_name or "\\" in new_name or new_name in (".", ".."):
+                        self._send_json(400, {"error": "Invalid target name"})
+                        return
+                    share_root = Path(cfg_now.get("mac_share_root", str(DEFAULT_MAC_SHARE_ROOT)))
+                    root_resolved = share_root.resolve()
+                    src = resolve_safe_mac_path(share_root, rel)
+                    if src is None or src == root_resolved or len(src.relative_to(root_resolved).parts) < 2:
+                        self._send_json(403, {"error": "Cannot rename root or top-level Mac folder"})
+                        return
+                    if not src.exists():
+                        self._send_json(404, {"error": "Source not found"})
+                        return
+                    new_rel = src.parent.relative_to(root_resolved).joinpath(new_name).as_posix()
+                    dst = resolve_safe_mac_path(share_root, new_rel)
+                    if dst is None:
+                        self._send_json(403, {"error": "Forbidden destination"})
+                        return
+                    if dst.exists():
+                        self._send_json(409, {"error": "Destination already exists"})
+                        return
+                    src.rename(dst)
+                    self._send_json(200, {"ok": True, "path": new_rel, "name": new_name})
+                    return
                 self._send_json(404, {"error": "Not found"})
 
             def do_DELETE(self) -> None:
@@ -392,6 +482,10 @@ class MacShareServer:
                     self._send_json(401, {"error": "Unauthorized"})
                     return
                 parsed = urllib.parse.urlparse(self.path)
+                if parsed.path == "/api/v1/mac/search":
+                    q_term = qs.get("q", [""])[0]
+                    self._send_json(200, {"query": q_term, "entries": search_mac_entries(share_root, q_term)})
+                    return
                 if parsed.path == "/api/v1/mac/file":
                     qs = urllib.parse.parse_qs(parsed.query)
                     rel = qs.get("path", [""])[0]

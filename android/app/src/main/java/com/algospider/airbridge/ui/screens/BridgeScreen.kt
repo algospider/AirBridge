@@ -171,7 +171,7 @@ fun BridgeScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Icon(Icons.Rounded.FolderOpen, contentDescription = null, tint = AirGlassTokens.Accent, modifier = Modifier.size(17.dp))
-                        Text("Open in Files", color = AirGlassTokens.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                        Text("Mac Drive (Files)", color = AirGlassTokens.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Medium)
                     }
 
                     Row(

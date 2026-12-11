@@ -46,6 +46,7 @@ fun AirBridgeDashboard(
     onToggleSkipNomedia: (Boolean) -> Unit,
     onToggleHideDropGallery: (Boolean) -> Unit,
     onOpenSystemFiles: () -> Unit,
+    onPinMacDrive: () -> Unit,
     onRefreshStats: () -> Unit,
     onPickFileForMacUpload: ((Uri) -> Unit) -> Unit
 ) {
@@ -180,6 +181,7 @@ fun AirBridgeDashboard(
                         loadMacDirectory(macPath, next)
                     },
                     onOpenSystemFiles = onOpenSystemFiles,
+                    onPinMacDrive = onPinMacDrive,
                     onUpload = {
                         val peer = state.macPeer
                         if (!peer.isConfigured) return@MacFilesScreen

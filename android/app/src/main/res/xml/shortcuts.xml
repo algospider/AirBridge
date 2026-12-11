@@ -1,0 +1,13 @@
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="open_mac_drive"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_mac_drive_short"
+        android:shortcutLongLabel="@string/shortcut_mac_drive_long">
+        <intent
+            android:action="com.algospider.airbridge.OPEN_MAC_DRIVE"
+            android:targetPackage="com.algospider.airbridge"
+            android:targetClass="com.algospider.airbridge.MainActivity" />
+    </shortcut>
+</shortcuts>

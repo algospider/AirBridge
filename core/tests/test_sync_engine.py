@@ -189,6 +189,25 @@ class SyncAndShareTests(unittest.TestCase):
                 conn.close()
                 self.assertEqual(chunk, b"456789")
 
+                conn = http.client.HTTPConnection("127.0.0.1", port, timeout=3)
+                conn.request("GET", "/api/v1/mac/search?q=range_sample", headers=hdrs)
+                sresp = json.loads(conn.getresponse().read().decode("utf-8"))
+                conn.close()
+                self.assertEqual([e["path"] for e in sresp["entries"]], ["Documents/range_sample.bin"])
+
+                conn = http.client.HTTPConnection("127.0.0.1", port, timeout=3)
+                conn.request(
+                    "POST",
+                    "/api/v1/mac/rename",
+                    body=json.dumps({"path": "Documents/range_sample.bin", "name": "renamed.bin"}),
+                    headers={**hdrs, "Content-Type": "application/json"},
+                )
+                rresp = json.loads(conn.getresponse().read().decode("utf-8"))
+                conn.close()
+                self.assertTrue(rresp["ok"])
+                self.assertEqual(rresp["path"], "Documents/renamed.bin")
+                self.assertTrue((root / "Documents" / "renamed.bin").exists())
+
                 paused[0] = True
                 conn = http.client.HTTPConnection("127.0.0.1", port, timeout=3)
                 conn.request("GET", "/api/v1/mac/list", headers=hdrs)

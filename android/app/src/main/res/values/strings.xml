@@ -3,4 +3,6 @@
     <string name="tile_label">AirBridge</string>
     <string name="widget_name">AirBridge Glance</string>
     <string name="widget_desc">Live wireless Mac sync, Wi-Fi bridge status, and storage readout.</string>
+    <string name="shortcut_mac_drive_short">Mac Drive</string>
+    <string name="shortcut_mac_drive_long">Open Mac Storage in System Files</string>
 </resources>
