@@ -181,22 +181,33 @@ def mount_finder(cfg: Dict[str, Any]) -> Tuple[bool, str]:
 
     dav_port = int(cfg.get("dav_proxy_port", DEFAULT_DAV_PROXY_PORT))
     vol_name = cfg.get("device_name") or "Android Phone"
-    res = subprocess.run(
-        ["/sbin/mount_webdav", "-S", "-v", vol_name, f"http://127.0.0.1:{dav_port}/", str(mount_point)],
-        capture_output=True,
-        text=True,
-        timeout=10,
-    )
-    if res.returncode == 0:
-        return True, f"Mounted {vol_name} at {mount_point}"
-    return False, (res.stderr or res.stdout or f"mount_webdav exited {res.returncode}").strip()
+    try:
+        res = subprocess.run(
+            ["/sbin/mount_webdav", "-S", "-v", vol_name, f"http://127.0.0.1:{dav_port}/", str(mount_point)],
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        if res.returncode == 0:
+            return True, f"Mounted {vol_name} at {mount_point}"
+        return False, (res.stderr or res.stdout or f"mount_webdav exited {res.returncode}").strip()
+    except (subprocess.TimeoutExpired, OSError) as exc:
+        return False, f"Mount failed: {exc}"
 
 
 def unmount_finder(cfg: Dict[str, Any]) -> Tuple[bool, str]:
     mount_point = Path(cfg.get("mount_point", str(DEFAULT_MOUNT_POINT)))
     if not is_mounted(mount_point):
         return True, "Not mounted"
-    res = subprocess.run(["/sbin/umount", str(mount_point)], capture_output=True, text=True, timeout=6)
-    if res.returncode != 0:
-        res = subprocess.run(["/usr/sbin/diskutil", "unmount", "force", str(mount_point)], capture_output=True, text=True, timeout=6)
-    return res.returncode == 0, (res.stdout or res.stderr or "Unmounted").strip()
+    for cmd in (
+        ["/sbin/umount", str(mount_point)],
+        ["/sbin/umount", "-f", str(mount_point)],
+        ["/usr/sbin/diskutil", "unmount", "force", str(mount_point)],
+    ):
+        try:
+            res = subprocess.run(cmd, capture_output=True, text=True, timeout=4)
+            if res.returncode == 0 or not is_mounted(mount_point):
+                return True, (res.stdout or res.stderr or "Unmounted").strip()
+        except (subprocess.TimeoutExpired, OSError):
+            continue
+    return not is_mounted(mount_point), "Unmount timed out"

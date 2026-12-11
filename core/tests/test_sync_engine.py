@@ -275,6 +275,17 @@ class SyncAndShareTests(unittest.TestCase):
             srv.shutdown()
             srv.server_close()
 
+    def test_unmount_finder_handles_timeouts_safely(self):
+        import subprocess
+        from unittest import mock
+
+        cfg = {"mount_point": "/tmp/nonexistent_airbridge_mount_test"}
+        with mock.patch("airbridge_core.webdav_proxy.is_mounted", return_value=True), \
+             mock.patch("airbridge_core.webdav_proxy.subprocess.run", side_effect=subprocess.TimeoutExpired("umount", 4)):
+            ok, msg = webdav_proxy.unmount_finder(cfg)
+        self.assertFalse(ok)
+        self.assertIn("timed out", msg.lower())
+
 
 if __name__ == "__main__":
     unittest.main()

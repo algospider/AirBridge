@@ -2,6 +2,11 @@
 
 All notable changes to **AirBridge** follow [Semantic Versioning](https://semver.org/).
 
+## [2.2.1] - 2026-12-12
+
+### Fixed
+- Guarded `mount_finder` and `unmount_finder` against `subprocess.TimeoutExpired` and fell back to `umount -f` so `airbridge stop` and `airbridge quit` never abort if a Finder WebDAV mount stalls.
+
 ## [2.2.0] - 2026-12-12
 
 ### Added
