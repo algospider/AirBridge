@@ -103,7 +103,7 @@ fun BackupScreen(
         }
 
         item {
-            SectionTitle("Media & .nomedia protection")
+            SectionTitle("Privacy & .nomedia rules")
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -112,9 +112,9 @@ fun BackupScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f).padding(end = 14.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("Skip .nomedia folders in backups", color = AirGlassTokens.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                    Text("Hide .nomedia & thumbnail folders", color = AirGlassTokens.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
                     Text(
-                        "Ignores folders marked .nomedia and .thumbnails so cached or excluded media is never synced",
+                        "Skips .nomedia and .thumbnails so cached or excluded media stays hidden across wireless browsing",
                         color = AirGlassTokens.TextSecondary,
                         fontSize = 12.sp
                     )

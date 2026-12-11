@@ -144,6 +144,14 @@ final class BridgeViewModel: ObservableObject {
         postJson(path: "api/settings", body: ["skip_nomedia": enabled]) { [weak self] _ in self?.refresh() }
     }
 
+    func setAutoMountFinder(_ enabled: Bool) {
+        postJson(path: "api/settings", body: ["auto_mount_finder": enabled]) { [weak self] _ in self?.refresh() }
+    }
+
+    func setAutoSyncEnabled(_ enabled: Bool) {
+        postJson(path: "api/settings", body: ["auto_sync_enabled": enabled]) { [weak self] _ in self?.refresh() }
+    }
+
     func cleanupClutter() {
         post(path: "api/cleanup") { [weak self] in self?.refresh() }
     }

@@ -2,6 +2,12 @@
 
 All notable changes to **AirBridge** follow [Semantic Versioning](https://semver.org/).
 
+## [2.4.0] - 2026-12-12
+
+### Changed
+- **Real-Time Wireless Storage Default (`auto_sync_enabled: false`)**: Disabled automatic background folder copying (`~/PhoneSync` ↔ `/sdcard`) by default so AirBridge provides pure live access to Phone (`~/Phone` in Finder) and Mac (`Mac Drive` in Android System Files) without duplicating folders between devices.
+- **Refocused Mac & Android UIs**: Replaced automatic Sync CTAs in the macOS top bar & menu with **Open Finder (`~/Phone`)** and **Eject**, redesigned Tab 3 into **Drives & Privacy** with auto-mount / `.nomedia` / opt-in mirroring controls, and renamed Android Tab 3 from **Backup** to **Storage**.
+
 ## [2.3.0] - 2026-12-12
 
 ### Improved

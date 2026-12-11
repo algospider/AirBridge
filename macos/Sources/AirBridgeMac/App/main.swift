@@ -39,7 +39,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         let menu = NSMenu()
         menu.addItem(withTitle: "Show AirBridge Window", action: #selector(showWindow), keyEquivalent: "o").target = self
-        menu.addItem(withTitle: "Sync Now", action: #selector(syncNow), keyEquivalent: "s").target = self
         menu.addItem(withTitle: "Open Phone in Finder (~/Phone)", action: #selector(openPhone), keyEquivalent: "p").target = self
         menu.addItem(NSMenuItem.separator())
         menu.addItem(withTitle: "Stop / Resume Bridge", action: #selector(togglePause), keyEquivalent: "").target = self
@@ -73,7 +72,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         window.makeKeyAndOrderFront(nil)
     }
 
-    @objc private func syncNow() { viewModel.syncNow() }
     @objc private func openPhone() { viewModel.openFinderPhone() }
     @objc private func togglePause() { viewModel.togglePause() }
     @objc private func quitCompletely() { viewModel.shutdownAndQuit() }

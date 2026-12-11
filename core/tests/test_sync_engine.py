@@ -10,12 +10,18 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from airbridge_core import mac_share, sync_engine, webdav_proxy  # noqa: E402
+from airbridge_core import config, mac_share, sync_engine, webdav_proxy  # noqa: E402
 from airbridge_core.client import PhoneClient  # noqa: E402
 from airbridge_core.db import SyncDatabase  # noqa: E402
 
 
 class SyncAndShareTests(unittest.TestCase):
+    def test_default_config_is_realtime_with_no_auto_folder_copying(self):
+        cfg = config.default_config()
+        self.assertFalse(cfg["auto_sync_enabled"])
+        self.assertTrue(cfg["auto_mount_finder"])
+        self.assertTrue(cfg["mac_share_enabled"])
+        self.assertTrue(all(not f["enabled"] for f in cfg["folders"]))
     def test_phone_to_mac_downloads_new_and_updated_never_deletes_remote(self):
         local = {
             "IMG_001.jpg": sync_engine.FileMeta("IMG_001.jpg", 100, 10000),

@@ -98,12 +98,12 @@ struct BridgeOverviewView: View {
                                 ProgressView(value: Double(m.usedBytes), total: Double(max(1, m.totalBytes)))
                                     .tint(ObsGlass.live)
                                 HStack {
-                                    Text("Android Files streams \(m.shareRoot) cleanly")
+                                    Text("System Files & Mac Files read \(m.shareRoot) live")
                                         .font(.system(size: 12))
                                         .foregroundStyle(ObsGlass.textSecondary)
                                         .lineLimit(1)
                                     Spacer()
-                                    Button("Open ~/PhoneSync") { vm.openFinderSync() }
+                                    Button("Browse Dual Files") { vm.selectedTab = .files }
                                         .buttonStyle(.link)
                                         .foregroundStyle(ObsGlass.accent)
                                 }
@@ -138,7 +138,7 @@ struct BridgeOverviewView: View {
                         Rectangle().fill(ObsGlass.divider).frame(height: 1)
                         let items = vm.status?.history ?? []
                         if items.isEmpty {
-                            Text("No recent transfers. Use Dual Files, ~/Phone Finder, or Android Files app.")
+                            Text("No manual transfers yet. Browse ~/Phone in Finder or Mac Drive on your phone.")
                                 .font(.system(size: 12))
                                 .foregroundStyle(ObsGlass.textSecondary)
                                 .padding(.vertical, 8)

@@ -39,20 +39,21 @@ struct HeaderAndTabs: View {
                     vm.showConnectSheet.toggle()
                 }
                 GlassActionButton(
-                    title: "Sync",
-                    icon: "arrow.triangle.2.circlepath",
+                    title: vm.status?.mounted == true ? "Open Finder" : "Mount ~/Phone",
+                    icon: "externaldrive",
                     primary: true,
                     disabled: vm.status?.paused == true || vm.status?.phone == nil
                 ) {
-                    vm.syncNow()
+                    if vm.status?.mounted == true {
+                        vm.openFinderPhone()
+                    } else {
+                        vm.toggleMount()
+                    }
                 }
-                GlassActionButton(
-                    title: vm.status?.mounted == true ? "Finder" : "Mount",
-                    icon: vm.status?.mounted == true ? "checkmark.circle" : "externaldrive",
-                    primary: false,
-                    disabled: vm.status?.paused == true || vm.status?.phone == nil
-                ) {
-                    vm.toggleMount()
+                if vm.status?.mounted == true {
+                    GlassActionButton(title: "Eject", icon: "eject", primary: false) {
+                        vm.toggleMount()
+                    }
                 }
                 GlassActionButton(
                     title: vm.status?.paused == true ? "Start" : "Stop",
@@ -125,6 +126,6 @@ struct HeaderAndTabs: View {
         if let p = vm.status?.phone {
             return "\(p.model) (\(p.ip):\(p.port))  <->  \(vm.status?.mac?.name ?? "Mac") (\(vm.status?.mac?.ip ?? "LAN"):\(vm.status?.mac?.port ?? 8788))"
         }
-        return "Zero-cable dual Wi-Fi bridge · Pause or Quit anytime for zero battery drain"
+        return "Live dual Wi-Fi storage · Access Phone in ~/Phone & Mac in System Files"
     }
 }

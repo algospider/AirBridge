@@ -134,7 +134,7 @@ fun AirBridgeDashboard(
             )
 
             GlassTabBar(
-                tabs = listOf("Bridge", "Mac Files", "Backup"),
+                tabs = listOf("Bridge", "Mac Files", "Storage"),
                 selectedTab = selectedTab,
                 onSelect = { selectedTab = it }
             )

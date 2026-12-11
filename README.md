@@ -5,7 +5,7 @@
 ![macOS](https://img.shields.io/badge/macOS-14%2B-7CC6F8)
 ![Android](https://img.shields.io/badge/Android-10%2B-5CE0A8)
 
-Zero-cable, conflict-safe **Android ↔ macOS dual wireless storage bridge** — built with modular Python (`airbridge_core`), native macOS SwiftUI glassmorphism, Jetpack Compose frosted UI, native Finder WebDAV drive mounting (`~/Phone`), and **Android system Files (`DocumentsProvider`)** integration with **`.nomedia` exclusion**.
+Zero-cable **Android ↔ macOS real-time dual wireless storage bridge** — built with modular Python (`airbridge_core`), native macOS SwiftUI glassmorphism, Jetpack Compose frosted UI, live Finder WebDAV drive mounting (`~/Phone`), and **Android System Files (`DocumentsProvider`)** integration with **zero automatic folder duplication**.
 
 Companion minimal Android launcher: [algospider/KansoLauncher](https://github.com/algospider/KansoLauncher).
 
@@ -27,15 +27,15 @@ Download the latest binaries directly from **[GitHub Releases](https://github.co
 
 ## Core Capabilities
 
-- **Dual Wireless Storage Access**
-  - **Mac → Phone**: Mount Android storage natively in Finder at `~/Phone` over loopback-authenticated **WebDAV Class 2** (streaming 128 KB chunks cleanly without buffering multi-GB videos in RAM), or browse/transfer side-by-side in the **Dual Files** view with shared **A-Z / Newest / Largest** sorting.
+- **Dual Real-Time Wireless Storage (No Duplicate Copies)**
+  - **Mac → Phone**: Mount live Android storage natively in Finder at `~/Phone` over loopback-authenticated **WebDAV Class 2** (streaming 128 KB chunks cleanly without buffering multi-GB videos in RAM), or browse/transfer individual files manually in **Dual Files** with shared **A-Z / Newest / Largest** sorting.
   - **Phone → Mac**: Browse Mac folders natively inside Android's **System Files (`DocumentsUI`)** app and standard Android file pickers (`MacDocumentsProvider`, `com.algospider.airbridge.documents`) alongside Internal Storage — with total/free capacity reporting, filename search (`/api/v1/mac/search`), rename, on-demand HTTP `Range` streaming (`StorageManager.openProxyFileDescriptor`), and a pinnable **Mac Drive** home shortcut — or inside AirBridge's **Mac Files** tab. *(Note: Google's separate Play Store "Files by Google" app restricts third-party non-root `DocumentsProvider` drives, whereas Android System Files, KansoLauncher `>files`, and Android app file pickers display Mac storage directly.)*
 - **`.nomedia` Privacy & Zero Unwanted Media Backup**
-  - Sync skips nested directories marked with `.nomedia` as well as `.thumbnails`.
-  - Accessing Mac files through Android's system **Files** provider keeps them on your Mac — never scanned into Gallery or backed up to Google Photos.
-  - Toggle **Hide Drop folder from Gallery (`.nomedia`)** to place `.nomedia` inside `/sdcard/AirBridgeDrop`.
-- **Conflict-Safe 3-Way Sync (`~/PhoneSync` ↔ `/sdcard`)**
-  - SQLite-backed baseline tracks actual Android server `mtimeMs` after uploads to avoid FUSE timestamp drift, preserving simultaneous edits with timestamped `.conflict-*` copies.
+  - Automatic folder mirroring is **off by default (`auto_sync_enabled: false`)** so AirBridge never duplicates phone or Mac folders in the background unless explicitly turned on.
+  - Accessing Mac files through Android's **System Files** provider keeps them on your Mac — never scanned into Gallery or backed up to Google Photos.
+  - Toggle **Hide Drop folder from Gallery (`.nomedia`)** and **Hide `.nomedia` & `.thumbnails` folders** in **Storage** / **Drives & Privacy**.
+- **Optional Folder Mirror (`~/PhoneSync` ↔ `/sdcard`)**
+  - Off by default; enable in **Drives & Privacy** (or `airbridge sync`) only when you want SQLite-backed folder mirroring with `.conflict-*` preservation.
 - **Fast Discovery & Zero-Battery Quit Lifecycle**
   - Auto-discovers over mDNS (`_airbridge._tcp` / `_airbridge-mac._tcp`), ADB `wlan0`, and parallel ARP probing, plus token-verified **Connect IP** fallback.
   - Non-blocking Mac control API (`127.0.0.1:8765`), no persistent `KeepAlive` LaunchAgent on Mac, and `autoStart = false` default on Android. **Quit** cleanly unmounts `~/Phone`, shuts down the daemon & `dns-sd`, and stops the Android foreground service.

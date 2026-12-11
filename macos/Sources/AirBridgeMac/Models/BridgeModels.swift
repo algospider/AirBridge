@@ -86,5 +86,5 @@ struct DirListResponseDTO: Codable {
 enum AirTab: String, CaseIterable {
     case overview = "Bridge"
     case files = "Dual Files"
-    case sync = "Sync & .nomedia"
+    case sync = "Drives & Privacy"
 }

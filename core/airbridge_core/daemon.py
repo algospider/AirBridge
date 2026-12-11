@@ -45,7 +45,7 @@ class DaemonState:
         self.lock = threading.Lock()
         self.sync_lock = threading.Lock()
         self.last_sync_at: Optional[str] = None
-        self.last_sync_summary: str = "Ready"
+        self.last_sync_summary: str = "Realtime drive ready"
         self.phone_info: Optional[Dict[str, Any]] = None
         self.syncing: bool = False
         self.paused: bool = False
@@ -250,8 +250,20 @@ def start_ui_server(dstate: DaemonState) -> http.server.ThreadingHTTPServer:
                     cfg = load_config()
                     if "skip_nomedia" in payload:
                         cfg["skip_nomedia"] = bool(payload["skip_nomedia"])
+                    if "auto_sync_enabled" in payload:
+                        cfg["auto_sync_enabled"] = bool(payload["auto_sync_enabled"])
+                    if "auto_mount_finder" in payload:
+                        cfg["auto_mount_finder"] = bool(payload["auto_mount_finder"])
                     save_config(cfg)
-                    self._json(200, {"ok": True, "skip_nomedia": cfg["skip_nomedia"]})
+                    if not cfg.get("auto_mount_finder", True):
+                        unmount_finder(cfg)
+                    dstate.wake_event.set()
+                    self._json(200, {
+                        "ok": True,
+                        "skip_nomedia": cfg["skip_nomedia"],
+                        "auto_sync_enabled": cfg.get("auto_sync_enabled", False),
+                        "auto_mount_finder": cfg.get("auto_mount_finder", True),
+                    })
                 except Exception as exc:
                     self._json(400, {"ok": False, "error": str(exc)})
                 return
@@ -406,7 +418,7 @@ def run_daemon() -> None:
                     pass
                 if c.get("auto_mount_finder", True) and not is_mounted(Path(c["mount_point"])):
                     mount_finder(c)
-                if c.get("auto_sync_enabled", True):
+                if c.get("auto_sync_enabled", False):
                     perform_sync_cycle(dstate)
             else:
                 miss_count += 1

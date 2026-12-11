@@ -115,7 +115,7 @@ fun BridgeScreen(
                                     fontWeight = FontWeight.Medium
                                 )
                                 Text(
-                                    text = if (state.running) "Sync, WebDAV & Files drive ready" else "Zero battery or network activity",
+                                    text = if (state.running) "Live Finder drive & System Files ready" else "Zero battery or network activity",
                                     color = AirGlassTokens.TextSecondary,
                                     fontSize = 12.sp
                                 )
