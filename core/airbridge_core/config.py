@@ -39,11 +39,11 @@ def is_ignored_name(name: str) -> bool:
 
 def default_config() -> Dict[str, Any]:
     return {
-        "device_name": "Galaxy S25",
-        "host": "192.168.2.9",
+        "device_name": "Android Phone",
+        "host": "",
         "port": DEFAULT_PHONE_PORT,
         "token": "",
-        "adb_serial": "RFCY61H4LAF",
+        "adb_serial": "",
         "mount_point": str(DEFAULT_MOUNT_POINT),
         "sync_root": str(DEFAULT_SYNC_ROOT),
         "mac_share_root": str(DEFAULT_MAC_SHARE_ROOT),

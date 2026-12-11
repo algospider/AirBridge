@@ -34,7 +34,7 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="2dp"
             android:maxLines="1"
-            android:text="192.168.2.9:8787 · 26 GB free"
+            android:text="Wi-Fi bridge idle"
             android:textColor="#C2D9EB"
             android:textSize="12sp" />
     </LinearLayout>

@@ -56,7 +56,7 @@ fun AirBridgeDashboard(
     var selectedTab by remember { mutableIntStateOf(0) }
     var showToken by remember { mutableStateOf(false) }
     var showPairPanel by remember { mutableStateOf(false) }
-    var manualHost by remember(state.macPeer.host) { mutableStateOf(state.macPeer.host.ifBlank { "192.168.2.1" }) }
+    var manualHost by remember(state.macPeer.host) { mutableStateOf(state.macPeer.host.ifBlank { "192.168.1.10" }) }
     var pairingBusy by remember { mutableStateOf(false) }
     var pairingMsg by remember { mutableStateOf<String?>(null) }
 

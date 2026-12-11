@@ -12,7 +12,7 @@ struct BridgeOverviewView: View {
                             Text("Connect Phone Over Wi-Fi")
                                 .font(.system(size: 13, weight: .semibold))
                             HStack(spacing: 10) {
-                                TextField("Phone IP (e.g. 192.168.2.9)", text: $vm.connectHostInput)
+                                TextField("Phone IP (e.g. 192.168.1.50)", text: $vm.connectHostInput)
                                     .textFieldStyle(.plain)
                                     .font(.system(size: 13, design: .monospaced))
                                     .padding(.horizontal, 10)
