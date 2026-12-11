@@ -2,6 +2,12 @@
 
 All notable changes to **AirBridge** follow [Semantic Versioning](https://semver.org/).
 
+## [2.4.1] - 2026-12-12
+
+### Improved
+- **macOS Universal Binary (`arm64` + `x86_64`)**: Compiled `AirBridge.app` for both Apple Silicon and Intel Macs via a single shared `scripts/build-macos-app.sh` builder.
+- **Reliable CI & Release Builds**: Enforced `-W error::ResourceWarning` on Python core tests and routed macOS build jobs to `macos-15-intel` to eliminate Apple Silicon queue timeouts.
+
 ## [2.4.0] - 2026-12-12
 
 ### Changed

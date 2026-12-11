@@ -30,7 +30,7 @@ jobs:
           gradle-root-directory: android
 
       - name: Test Python sync engine
-        run: python3 -m unittest discover -s core/tests -v
+        run: python3 -W error::ResourceWarning -m unittest discover -s core/tests -v
 
       - name: Test & build Android APKs
         working-directory: android
@@ -53,35 +53,18 @@ jobs:
           path: release-dist/*
 
   build-macos:
-    runs-on: macos-14
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
-      - name: Build AirBridge macOS Bundle
+      - name: Build Universal AirBridge macOS Bundle & DMG
         env:
           INPUT_TAG: ${{ inputs.tag }}
         run: |
           TAG="${INPUT_TAG:-${GITHUB_REF_NAME}}"
-          source version.properties
+          chmod +x scripts/build-macos-app.sh scripts/build-macos-dmg.sh scripts/make-icns.swift
           mkdir -p mac-stage release-dist
           APP_BUNDLE="mac-stage/AirBridge.app"
-          mkdir -p "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/Resources"
-          cp macos/Info.plist "$APP_BUNDLE/Contents/Info.plist"
-          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${VERSION_NAME}" "$APP_BUNDLE/Contents/Info.plist"
-          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${VERSION_CODE}" "$APP_BUNDLE/Contents/Info.plist"
-          swift scripts/make-icns.swift "$APP_BUNDLE/Contents/Resources/AppIcon.icns"
-          cp -R bin core "$APP_BUNDLE/Contents/Resources/"
-          find "$APP_BUNDLE/Contents/Resources/core" -name "__pycache__" -type d -exec rm -rf {} + 2>/dev/null || true
-          chmod +x "$APP_BUNDLE/Contents/Resources/bin/airbridge"
-          swiftc -O \
-            macos/Sources/AirBridgeMac/Theme/*.swift \
-            macos/Sources/AirBridgeMac/Models/*.swift \
-            macos/Sources/AirBridgeMac/Services/*.swift \
-            macos/Sources/AirBridgeMac/Views/*.swift \
-            macos/Sources/AirBridgeMac/App/main.swift \
-            -o "$APP_BUNDLE/Contents/MacOS/AirBridgeApp" \
-            -framework AppKit -framework SwiftUI -framework Foundation
-          codesign --force --deep --sign - "$APP_BUNDLE"
-          chmod +x scripts/build-macos-dmg.sh
+          ./scripts/build-macos-app.sh "$APP_BUNDLE"
           ./scripts/build-macos-dmg.sh "$APP_BUNDLE" "release-dist/AirBridge-macOS-${TAG}.dmg" "AirBridge ${TAG}"
           cp -R bin core scripts "mac-stage/"
           (cd mac-stage && zip -qry "../release-dist/AirBridge-macOS-${TAG}.zip" .)

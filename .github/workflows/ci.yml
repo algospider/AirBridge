@@ -15,37 +15,19 @@ jobs:
         with:
           python-version: "3.12"
       - name: Run Python core unit tests
-        run: python3 -m unittest discover -s core/tests -v
+        run: python3 -W error::ResourceWarning -m unittest discover -s core/tests -v
 
   macos-app:
-    runs-on: macos-14
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
-      - name: Build AirBridge.app bundle
+      - name: Build Universal AirBridge.app & DMG
         run: |
-          source version.properties
-          APP_BUNDLE="dist/AirBridge.app"
-          mkdir -p "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/Resources"
-          cp macos/Info.plist "$APP_BUNDLE/Contents/Info.plist"
-          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${VERSION_NAME}" "$APP_BUNDLE/Contents/Info.plist"
-          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${VERSION_CODE}" "$APP_BUNDLE/Contents/Info.plist"
-          swift scripts/make-icns.swift "$APP_BUNDLE/Contents/Resources/AppIcon.icns"
-          cp -R bin core "$APP_BUNDLE/Contents/Resources/"
-          find "$APP_BUNDLE/Contents/Resources/core" -name "__pycache__" -type d -exec rm -rf {} + 2>/dev/null || true
-          chmod +x "$APP_BUNDLE/Contents/Resources/bin/airbridge"
-          swiftc -O \
-            macos/Sources/AirBridgeMac/Theme/*.swift \
-            macos/Sources/AirBridgeMac/Models/*.swift \
-            macos/Sources/AirBridgeMac/Services/*.swift \
-            macos/Sources/AirBridgeMac/Views/*.swift \
-            macos/Sources/AirBridgeMac/App/main.swift \
-            -o "$APP_BUNDLE/Contents/MacOS/AirBridgeApp" \
-            -framework AppKit -framework SwiftUI -framework Foundation
-          codesign --force --deep --sign - "$APP_BUNDLE"
-          test -f "$APP_BUNDLE/Contents/Resources/AppIcon.icns"
-          chmod +x scripts/build-macos-dmg.sh
-          ./scripts/build-macos-dmg.sh "$APP_BUNDLE" "dist/AirBridge-macOS-ci.dmg" "AirBridge"
-          file "$APP_BUNDLE/Contents/MacOS/AirBridgeApp"
+          chmod +x scripts/build-macos-app.sh scripts/build-macos-dmg.sh scripts/make-icns.swift
+          ./scripts/build-macos-app.sh "dist/AirBridge.app"
+          ./scripts/build-macos-dmg.sh "dist/AirBridge.app" "dist/AirBridge-macOS-ci.dmg" "AirBridge"
+          test -f "dist/AirBridge.app/Contents/Resources/AppIcon.icns"
+          file "dist/AirBridge.app/Contents/MacOS/AirBridgeApp"
 
   android-app:
     runs-on: ubuntu-latest
