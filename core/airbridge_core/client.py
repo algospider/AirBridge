@@ -38,6 +38,9 @@ class PhoneClient:
                 pass
             self._tls.conn = None
 
+    def close(self) -> None:
+        self._reset_conn()
+
     @property
     def base_url(self) -> str:
         return f"http://{self.host}:{self.port}"

@@ -13,7 +13,10 @@ __pycache__/
 # Swift / macOS build
 .build/
 macos/.build/
+dist/
 *.app/
+*.dmg
+*.icns
 
 # Android / Gradle build
 .gradle/

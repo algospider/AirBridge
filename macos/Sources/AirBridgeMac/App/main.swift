@@ -8,6 +8,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var viewModel: BridgeViewModel!
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        if let icns = Bundle.main.image(forResource: "AppIcon") {
+            NSApp.applicationIconImage = icns
+        }
         viewModel = BridgeViewModel()
 
         let win = NSWindow(

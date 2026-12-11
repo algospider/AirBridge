@@ -17,6 +17,7 @@ struct ContentView: View {
                     case .files:
                         DualFilesView(vm: vm)
                             .onAppear { vm.loadDualFiles() }
+                            .onChange(of: vm.status?.phone?.ip) { _, _ in vm.loadDualFiles() }
                     case .sync:
                         SyncRulesView(vm: vm)
                     }

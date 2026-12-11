@@ -264,9 +264,12 @@ class SyncAndShareTests(unittest.TestCase):
                 f = Path(td) / "sample.bin"
                 f.write_bytes(b"hello-sync")
                 client = PhoneClient("127.0.0.1", up_port, "tok-stream")
-                sent, remote_mtime = client.upload_file_with_meta(f, "Drop/sample.bin")
-                self.assertEqual(sent, 10)
-                self.assertEqual(remote_mtime, 1700000123000)
+                try:
+                    sent, remote_mtime = client.upload_file_with_meta(f, "Drop/sample.bin")
+                    self.assertEqual(sent, 10)
+                    self.assertEqual(remote_mtime, 1700000123000)
+                finally:
+                    client.close()
         finally:
             proxy.stop()
             srv.shutdown()

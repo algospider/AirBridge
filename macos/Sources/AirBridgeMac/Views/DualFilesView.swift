@@ -147,9 +147,10 @@ private struct DualFileRow: View {
                         .foregroundStyle(ObsGlass.accent)
                         .padding(.horizontal, 8)
                         .padding(.vertical, 3)
-                        .background(ObsGlass.accent.opacity(0.16), in: Capsule())
+                        .background(ObsGlass.accent.opacity(0.18), in: Capsule())
                 }
             }
+            .padding(.horizontal, 6)
             .padding(.vertical, 7)
             .contentShape(Rectangle())
             .onTapGesture { if entry.isDir { onOpenDir() } }

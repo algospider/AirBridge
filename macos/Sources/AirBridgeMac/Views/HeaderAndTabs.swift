@@ -81,7 +81,7 @@ struct HeaderAndTabs: View {
                 .help("Stop sync, unmount Finder, and quit cleanly (0% battery)")
             }
             .padding(.horizontal, 22)
-            .padding(.top, 18)
+            .padding(.top, 32)
             .padding(.bottom, 12)
 
             HStack(spacing: 24) {

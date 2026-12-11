@@ -95,6 +95,15 @@ struct GlassPanel<Content: View>: View {
     }
 }
 
+private struct GlassPressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.96 : 1.0)
+            .opacity(configuration.isPressed ? 0.82 : 1.0)
+            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+    }
+}
+
 struct GlassActionButton: View {
     let title: String
     let icon: String?
@@ -126,7 +135,7 @@ struct GlassActionButton: View {
                 )
             )
         }
-        .buttonStyle(.plain)
+        .buttonStyle(GlassPressStyle())
         .disabled(disabled)
     }
 }
@@ -144,7 +153,7 @@ struct GlassIconButton: View {
                 .background(ObsGlass.surfaceElevated, in: Circle())
                 .overlay(Circle().strokeBorder(ObsGlass.specularRim, lineWidth: 1))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(GlassPressStyle())
     }
 }
 

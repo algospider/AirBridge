@@ -8,9 +8,15 @@ struct BridgeOverviewView: View {
             VStack(spacing: 14) {
                 if vm.showConnectSheet {
                     GlassPanel {
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text("Connect Phone Over Wi-Fi")
-                                .font(.system(size: 13, weight: .semibold))
+                        VStack(alignment: .leading, spacing: 10) {
+                            HStack {
+                                Text("Connect Phone Over Wi-Fi")
+                                    .font(.system(size: 13, weight: .semibold))
+                                Spacer()
+                                GlassActionButton(title: "Auto Discover", icon: "dot.radiowaves.left.and.right", primary: false) {
+                                    vm.connectPhone(host: "", token: vm.connectTokenInput)
+                                }
+                            }
                             HStack(spacing: 10) {
                                 TextField("Phone IP (e.g. 192.168.1.50)", text: $vm.connectHostInput)
                                     .textFieldStyle(.plain)
@@ -19,8 +25,15 @@ struct BridgeOverviewView: View {
                                     .padding(.vertical, 7)
                                     .background(Color.black.opacity(0.32), in: RoundedRectangle(cornerRadius: 8))
                                     .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(ObsGlass.hairline, lineWidth: 1))
+                                SecureField("Pair token (optional if USB-paired)", text: $vm.connectTokenInput)
+                                    .textFieldStyle(.plain)
+                                    .font(.system(size: 13, design: .monospaced))
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 7)
+                                    .background(Color.black.opacity(0.32), in: RoundedRectangle(cornerRadius: 8))
+                                    .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(ObsGlass.hairline, lineWidth: 1))
                                 GlassActionButton(title: "Connect", icon: "checkmark", primary: true) {
-                                    vm.connectPhone(host: vm.connectHostInput)
+                                    vm.connectPhone(host: vm.connectHostInput, token: vm.connectTokenInput)
                                 }
                             }
                             if let fb = vm.connectFeedback {

@@ -2,6 +2,16 @@
 
 All notable changes to **AirBridge** follow [Semantic Versioning](https://semver.org/).
 
+## [2.2.0] - 2026-12-12
+
+### Added
+- **Native macOS App Icon (`AppIcon.icns`)**: Added procedural Retina squircle icon generator (`scripts/make-icns.swift`), `CFBundleIconFile`, `NSLocalNetworkUsageDescription`, `NSBonjourServices`, and `NSApp.applicationIconImage` registration so Finder, Dock, Spotlight, and App Switcher show the AirBridge glass mark natively.
+- **macOS `.dmg` Installer (`AirBridge-macOS-v*.dmg`)**: Added `scripts/build-macos-dmg.sh` creating verified compressed `UDZO` disk images with an `Applications` symlink and custom `.VolumeIcon.icns` in both local builds and GitHub Releases.
+
+### Improved
+- **Zero-USB Wireless Onboarding in Mac UI**: Added Pair Token input and **Auto Discover** directly inside the **Connect Phone Over Wi-Fi** glass panel.
+- **Native macOS UI Polish & Cleanliness**: Adjusted top header padding to clear macOS window traffic lights, added pointer hover illumination on buttons and dual-pane file rows, auto-reloaded Dual Files upon phone reconnect, and closed `PhoneClient` sockets cleanly (`ResourceWarning`-free test suite).
+
 ## [2.1.0] - 2026-12-12
 
 ### Improved

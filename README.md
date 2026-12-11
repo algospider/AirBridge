@@ -17,11 +17,11 @@ Download the latest binaries directly from **[GitHub Releases](https://github.co
 
 | Platform | Asset | Notes |
 | --- | --- | --- |
-| **macOS 14+** | `AirBridge-macOS-v*-*.zip` | Self-contained `AirBridge.app` (includes bundled Python core + CLI) |
+| **macOS 14+** | `AirBridge-macOS-v*.dmg` *(recommended)* / `.zip` | Drag-to-Applications installer containing self-contained `AirBridge.app` (`AppIcon.icns`, bundled Python core & CLI) |
 | **Android 10+** | `AirBridge-Android-v*-release.apk` | Signed APK with WebDAV server, SAF Files provider, tile, and widget |
 | **Core CLI** | `airbridge-core-v*.tar.gz` | Standalone `airbridge_core` package + scripts |
 
-> First-time setup pairs macOS and Android with a 32-character shared token — run `./scripts/bootstrap-usb.sh` once over USB (requires ADB), or enter the phone/Mac LAN IP and copy the pair token directly in either app.
+> First-time setup pairs macOS and Android with a 32-character shared token — drag `AirBridge.app` from the `.dmg`, enter your phone IP (or click **Auto Discover**) and paste the Pair Token directly in **Connect**, or run `./scripts/bootstrap-usb.sh` once over USB.
 
 ---
 
@@ -65,7 +65,9 @@ AirBridge/
 │       ├── saf/               # MacDocumentsProvider (Android Files + HTTP Range)
 │       └── ui/                # theme (GlassTheme), components, screens, AirBridgeDashboard
 └── scripts/
-    ├── build-all.sh           # Runs Python + Android tests and builds self-contained AirBridge.app + APK
+    ├── build-all.sh           # Runs Python + Android tests and builds self-contained AirBridge.app + .dmg + APK
+    ├── build-macos-dmg.sh     # Packages compressed AirBridge-macOS.dmg with Applications symlink & volume icon
+    ├── make-icns.swift        # Generates Retina squircle AppIcon.icns via native CoreGraphics/iconutil
     ├── bootstrap-usb.sh       # USB ADB initial pairing & Wireless ADB provisioning
     └── release.sh             # SemVer bump, changelog update, annotated tag & push
 ```
@@ -126,4 +128,4 @@ Releases follow **Semantic Versioning** from [`version.properties`](version.prop
 ./scripts/release.sh 2.1.0
 ```
 
-Running `release.sh` updates `version.properties`, syncs Python metadata and [`CHANGELOG.md`](CHANGELOG.md), builds and tests locally, tags `vX.Y.Z`, and triggers [`.github/workflows/release.yml`](.github/workflows/release.yml) to publish **Android APKs**, self-contained **macOS `AirBridge.app.zip`**, **core tarball**, and **SHA-256 checksums**.
+Running `release.sh` updates `version.properties`, syncs Python metadata and [`CHANGELOG.md`](CHANGELOG.md), builds and tests locally, tags `vX.Y.Z`, and triggers [`.github/workflows/release.yml`](.github/workflows/release.yml) to publish **Android APKs**, self-contained **macOS `.dmg` & `.zip`**, **core tarball**, and **SHA-256 checksums**.

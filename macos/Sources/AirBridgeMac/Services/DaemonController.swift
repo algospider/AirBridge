@@ -16,6 +16,7 @@ final class BridgeViewModel: ObservableObject {
     @Published var sortBy: String = "name"
     @Published var showConnectSheet: Bool = false
     @Published var connectHostInput: String = ""
+    @Published var connectTokenInput: String = ""
     @Published var connectFeedback: String?
 
     private let baseURL = URL(string: "http://127.0.0.1:8765")!
@@ -112,14 +113,21 @@ final class BridgeViewModel: ObservableObject {
         post(path: "api/mount-toggle") { [weak self] in self?.refresh() }
     }
 
-    func connectPhone(host: String) {
-        connectFeedback = host.isEmpty ? "Discovering phone on Wi-Fi..." : "Probing \(host)..."
-        postJson(path: "api/connect", body: ["host": host]) { [weak self] data in
+    func connectPhone(host: String, token: String = "") {
+        let trimmedHost = host.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmedTok = token.trimmingCharacters(in: .whitespacesAndNewlines)
+        connectFeedback = trimmedHost.isEmpty ? "Discovering phone on Wi-Fi..." : "Probing \(trimmedHost)..."
+        var payload: [String: Any] = ["host": trimmedHost]
+        if !trimmedTok.isEmpty {
+            payload["token"] = trimmedTok
+        }
+        postJson(path: "api/connect", body: payload) { [weak self] data in
             guard let self else { return }
             if let data,
                let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
                 if obj["ok"] as? Bool == true {
                     self.connectFeedback = "Connected"
+                    self.connectTokenInput = ""
                     self.showConnectSheet = false
                     self.refresh()
                     self.loadDualFiles()

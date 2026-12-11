@@ -68,6 +68,7 @@ jobs:
           cp macos/Info.plist "$APP_BUNDLE/Contents/Info.plist"
           /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${VERSION_NAME}" "$APP_BUNDLE/Contents/Info.plist"
           /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${VERSION_CODE}" "$APP_BUNDLE/Contents/Info.plist"
+          swift scripts/make-icns.swift "$APP_BUNDLE/Contents/Resources/AppIcon.icns"
           cp -R bin core "$APP_BUNDLE/Contents/Resources/"
           find "$APP_BUNDLE/Contents/Resources/core" -name "__pycache__" -type d -exec rm -rf {} + 2>/dev/null || true
           chmod +x "$APP_BUNDLE/Contents/Resources/bin/airbridge"
@@ -80,9 +81,11 @@ jobs:
             -o "$APP_BUNDLE/Contents/MacOS/AirBridgeApp" \
             -framework AppKit -framework SwiftUI -framework Foundation
           codesign --force --deep --sign - "$APP_BUNDLE"
+          chmod +x scripts/build-macos-dmg.sh
+          ./scripts/build-macos-dmg.sh "$APP_BUNDLE" "release-dist/AirBridge-macOS-${TAG}.dmg" "AirBridge ${TAG}"
           cp -R bin core scripts "mac-stage/"
           (cd mac-stage && zip -qry "../release-dist/AirBridge-macOS-${TAG}.zip" .)
-          (cd release-dist && shasum -a 256 "AirBridge-macOS-${TAG}.zip" > "checksums-macos.sha256")
+          (cd release-dist && shasum -a 256 "AirBridge-macOS-${TAG}.dmg" "AirBridge-macOS-${TAG}.zip" > "checksums-macos.sha256")
 
       - uses: actions/upload-artifact@v4
         with:
