@@ -1,0 +1,160 @@
+import SwiftUI
+
+struct BridgeOverviewView: View {
+    @ObservedObject var vm: BridgeViewModel
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 14) {
+                if vm.showConnectSheet {
+                    GlassPanel {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("Connect Phone Over Wi-Fi")
+                                .font(.system(size: 13, weight: .semibold))
+                            HStack(spacing: 10) {
+                                TextField("Phone IP (e.g. 192.168.2.9)", text: $vm.connectHostInput)
+                                    .textFieldStyle(.plain)
+                                    .font(.system(size: 13, design: .monospaced))
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 7)
+                                    .background(Color.black.opacity(0.32), in: RoundedRectangle(cornerRadius: 8))
+                                    .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(ObsGlass.hairline, lineWidth: 1))
+                                GlassActionButton(title: "Connect", icon: "checkmark", primary: true) {
+                                    vm.connectPhone(host: vm.connectHostInput)
+                                }
+                            }
+                            if let fb = vm.connectFeedback {
+                                Text(fb)
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(ObsGlass.accent)
+                            }
+                        }
+                    }
+                }
+
+                HStack(spacing: 14) {
+                    GlassPanel {
+                        VStack(alignment: .leading, spacing: 10) {
+                            HStack {
+                                Label("Galaxy Storage", systemImage: "iphone")
+                                    .font(.system(size: 14, weight: .semibold))
+                                Spacer()
+                                if let p = vm.status?.phone {
+                                    Text("\(p.batteryLevel)% \(p.batteryCharging ? "charging" : "")")
+                                        .font(.system(size: 11).monospacedDigit())
+                                        .foregroundStyle(ObsGlass.textSecondary)
+                                }
+                            }
+                            if let p = vm.status?.phone {
+                                Text("\(formatByteCount(p.usedBytes)) used of \(formatByteCount(p.totalBytes))")
+                                    .font(.system(size: 16, weight: .medium).monospacedDigit())
+                                ProgressView(value: Double(p.usedBytes), total: Double(max(1, p.totalBytes)))
+                                    .tint(ObsGlass.accent)
+                                HStack {
+                                    Text("\(formatByteCount(p.freeBytes)) free")
+                                        .font(.system(size: 12).monospacedDigit())
+                                        .foregroundStyle(ObsGlass.textSecondary)
+                                    Spacer()
+                                    Button("Open ~/Phone") { vm.openFinderPhone() }
+                                        .buttonStyle(.link)
+                                        .foregroundStyle(ObsGlass.accent)
+                                }
+                            } else {
+                                Text(vm.status?.paused == true ? "Stopped" : "Open AirBridge on Galaxy S25 to connect...")
+                                    .font(.system(size: 13))
+                                    .foregroundStyle(ObsGlass.textSecondary)
+                            }
+                        }
+                    }
+
+                    GlassPanel {
+                        VStack(alignment: .leading, spacing: 10) {
+                            HStack {
+                                Label("Mac Shared Storage", systemImage: "laptopcomputer")
+                                    .font(.system(size: 14, weight: .semibold))
+                                Spacer()
+                                if let m = vm.status?.mac {
+                                    Text(m.platform)
+                                        .font(.system(size: 11))
+                                        .foregroundStyle(ObsGlass.textSecondary)
+                                }
+                            }
+                            if let m = vm.status?.mac {
+                                Text("\(formatByteCount(m.usedBytes)) used of \(formatByteCount(m.totalBytes))")
+                                    .font(.system(size: 16, weight: .medium).monospacedDigit())
+                                ProgressView(value: Double(m.usedBytes), total: Double(max(1, m.totalBytes)))
+                                    .tint(ObsGlass.live)
+                                HStack {
+                                    Text("Android Files streams \(m.shareRoot) cleanly")
+                                        .font(.system(size: 12))
+                                        .foregroundStyle(ObsGlass.textSecondary)
+                                        .lineLimit(1)
+                                    Spacer()
+                                    Button("Open ~/PhoneSync") { vm.openFinderSync() }
+                                        .buttonStyle(.link)
+                                        .foregroundStyle(ObsGlass.accent)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if let clutter = vm.status?.phone?.clutterCount, clutter > 0 {
+                    GlassPanel {
+                        HStack {
+                            Label("\(clutter) stray XML dumps found in /sdcard/", systemImage: "sparkles")
+                                .font(.system(size: 13, weight: .medium))
+                            Spacer()
+                            GlassActionButton(title: "Archive to Trash", icon: nil, primary: false) {
+                                vm.cleanupClutter()
+                            }
+                        }
+                    }
+                }
+
+                GlassPanel {
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack {
+                            Text("Recent Activity")
+                                .font(.system(size: 14, weight: .semibold))
+                            Spacer()
+                            Text(vm.status?.lastSyncSummary ?? "Ready")
+                                .font(.system(size: 11).monospacedDigit())
+                                .foregroundStyle(ObsGlass.textSecondary)
+                        }
+                        Rectangle().fill(ObsGlass.divider).frame(height: 1)
+                        let items = vm.status?.history ?? []
+                        if items.isEmpty {
+                            Text("No recent transfers. Use Dual Files, ~/Phone Finder, or Android Files app.")
+                                .font(.system(size: 12))
+                                .foregroundStyle(ObsGlass.textSecondary)
+                                .padding(.vertical, 8)
+                        } else {
+                            VStack(spacing: 0) {
+                                ForEach(items.prefix(10)) { item in
+                                    HStack(spacing: 10) {
+                                        Text(item.op.uppercased())
+                                            .font(.system(size: 10, weight: .semibold))
+                                            .foregroundStyle(ObsGlass.accent)
+                                            .frame(width: 58, alignment: .leading)
+                                        Text(item.rel_path)
+                                            .font(.system(size: 12))
+                                            .foregroundStyle(ObsGlass.textPrimary)
+                                            .lineLimit(1)
+                                        Spacer()
+                                        Text(item.bytesHuman)
+                                            .font(.system(size: 11).monospacedDigit())
+                                            .foregroundStyle(ObsGlass.textSecondary)
+                                    }
+                                    .padding(.vertical, 7)
+                                    Rectangle().fill(ObsGlass.divider).frame(height: 1)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            .padding(22)
+        }
+    }
+}

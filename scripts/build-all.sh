@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+APP_BUNDLE="/Applications/AirBridge.app"
+CLI_BIN="$HOME/.local/bin/airbridge"
+
+echo "==> 1. Running Python core unit tests..."
+python3 -m unittest discover -s "$REPO_DIR/core/tests" -v
+
+echo "==> 2. Building macOS Glassmorphism App Bundle..."
+mkdir -p "$HOME/.local/bin"
+ln -sf "$REPO_DIR/bin/airbridge" "$CLI_BIN"
+chmod +x "$REPO_DIR/bin/airbridge" "$CLI_BIN"
+rm -rf "$APP_BUNDLE"
+mkdir -p "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/Resources"
+cp "$REPO_DIR/macos/Info.plist" "$APP_BUNDLE/Contents/Info.plist"
+swiftc -O \
+  "$REPO_DIR/macos/Sources/AirBridgeMac/Theme/"*.swift \
+  "$REPO_DIR/macos/Sources/AirBridgeMac/Models/"*.swift \
+  "$REPO_DIR/macos/Sources/AirBridgeMac/Services/"*.swift \
+  "$REPO_DIR/macos/Sources/AirBridgeMac/Views/"*.swift \
+  "$REPO_DIR/macos/Sources/AirBridgeMac/App/main.swift" \
+  -o "$APP_BUNDLE/Contents/MacOS/AirBridgeApp" \
+  -framework AppKit -framework SwiftUI -framework Foundation
+codesign --force --deep --sign - "$APP_BUNDLE"
+
+echo "==> 3. Running Android unit tests and building APK..."
+cd "$REPO_DIR/android"
+./gradlew test assembleDebug --offline
+
+echo "Build complete: $APP_BUNDLE and $REPO_DIR/android/app/build/outputs/apk/debug/app-debug.apk"

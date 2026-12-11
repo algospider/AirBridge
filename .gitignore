@@ -1,0 +1,29 @@
+# OS & Editors
+.DS_Store
+.idea/
+*.iml
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.venv/
+
+# Swift / macOS build
+.build/
+macos/.build/
+*.app/
+
+# Android / Gradle build
+.gradle/
+build/
+**/build/
+local.properties
+*.apk
+*.aab
+*.ap_
+*.dex
+.cxx/
+captures/
+*.log

@@ -1,0 +1,1 @@
+# Keep AirBridge classes clean
