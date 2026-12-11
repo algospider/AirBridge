@@ -1,3 +1,3 @@
 """AirBridge Core — Wireless Android <-> macOS storage sync and dual-access engine."""
 
-__version__ = "2.3.0"
+__version__ = "2.4.0"
