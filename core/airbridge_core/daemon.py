@@ -52,6 +52,7 @@ class DaemonState:
         self.stop_event = stop_event or threading.Event()
         self.wake_event = threading.Event()
         self.mac_ip: Optional[str] = None
+        self.last_status_probe_at: float = 0.0
 
 
 def perform_sync_cycle(dstate: DaemonState, dry_run: bool = False) -> Dict[str, Any]:
@@ -117,17 +118,23 @@ def start_ui_server(dstate: DaemonState) -> http.server.ThreadingHTTPServer:
                     mac_ip = dstate.mac_ip
                 pinfo = None
                 if not paused:
-                    try:
-                        pinfo = PhoneClient(cfg["host"], int(cfg["port"]), cfg["token"]).info()
-                    except Exception:
-                        discovered = discover_phone_ip(cfg)
-                        if discovered:
-                            cfg["host"] = discovered
-                            save_config(cfg)
-                            try:
-                                pinfo = PhoneClient(discovered, int(cfg["port"]), cfg["token"]).info()
-                            except Exception:
-                                pinfo = None
+                    host_now = cfg.get("host", "").strip()
+                    if host_now and cfg.get("token"):
+                        try:
+                            pinfo = PhoneClient(host_now, int(cfg["port"]), cfg["token"]).info(timeout=2.2)
+                        except Exception:
+                            pinfo = None
+                    if pinfo is None:
+                        now_ts = time.monotonic()
+                        with dstate.lock:
+                            should_wake = (now_ts - dstate.last_status_probe_at) >= 8.0
+                            if should_wake:
+                                dstate.last_status_probe_at = now_ts
+                        if should_wake:
+                            dstate.wake_event.set()
+                    elif pinfo.get("model") and cfg.get("device_name", "") in ("", "Android Phone", "Galaxy S25"):
+                        cfg["device_name"] = pinfo["model"]
+                        save_config(cfg)
                 with dstate.lock:
                     dstate.phone_info = pinfo
                 hist = [{**h, "bytesHuman": format_bytes(h["bytes"])} for h in dstate.db.recent_history(25)]
@@ -153,9 +160,11 @@ def start_ui_server(dstate: DaemonState) -> http.server.ThreadingHTTPServer:
 
             if parsed.path == "/api/phone/ls":
                 cfg = load_config()
-                rel = urllib.parse.parse_qs(parsed.query).get("path", [""])[0]
+                qs = urllib.parse.parse_qs(parsed.query)
+                rel = qs.get("path", [""])[0]
+                sort_by = qs.get("sort", ["name"])[0]
                 try:
-                    self._json(200, PhoneClient(cfg["host"], int(cfg["port"]), cfg["token"]).list_dir(rel))
+                    self._json(200, PhoneClient(cfg["host"], int(cfg["port"]), cfg["token"]).list_dir(rel, sort_by=sort_by))
                 except Exception as exc:
                     self._json(502, {"error": str(exc)})
                 return
@@ -199,59 +208,93 @@ def start_ui_server(dstate: DaemonState) -> http.server.ThreadingHTTPServer:
                 self._json(200, {"ok": True, "shuttingDown": True})
                 return
             if parsed.path == "/api/connect":
-                payload = json.loads(raw.decode("utf-8")) if raw else {}
+                try:
+                    payload = json.loads(raw.decode("utf-8")) if raw else {}
+                except Exception:
+                    self._json(400, {"ok": False, "error": "Invalid JSON"})
+                    return
                 cfg = load_config()
                 manual_host = (payload.get("host") or "").strip()
                 manual_tok = (payload.get("token") or "").strip()
                 if manual_tok:
                     cfg["token"] = manual_tok
+                port = int(cfg["port"])
                 target_ip = manual_host or discover_phone_ip(cfg)
-                if target_ip and probe_host(target_ip, int(cfg["port"])):
-                    cfg["host"] = target_ip
-                    save_config(cfg)
-                    with dstate.lock:
-                        dstate.paused = False
-                    dstate.wake_event.set()
-                    self._json(200, {"ok": True, "host": target_ip})
-                else:
+                health = probe_host(target_ip, port) if target_ip else None
+                if not health:
                     self._json(502, {"ok": False, "error": f"Phone unreachable at {manual_host or 'auto-discovery'}"})
+                    return
+                if not cfg.get("token"):
+                    self._json(401, {"ok": False, "error": "Pairing token missing — enter token from Android app or run bootstrap-usb"})
+                    return
+                try:
+                    pinfo = PhoneClient(target_ip, port, cfg["token"]).info(timeout=2.5)
+                except Exception as exc:
+                    err_txt = str(exc)
+                    msg = "Token mismatch — check pair token on phone" if "401" in err_txt else f"Handshake failed: {err_txt}"
+                    self._json(401 if "401" in err_txt else 502, {"ok": False, "error": msg})
+                    return
+                cfg["host"] = target_ip
+                if pinfo.get("model"):
+                    cfg["device_name"] = pinfo["model"]
+                save_config(cfg)
+                with dstate.lock:
+                    dstate.paused = False
+                    dstate.phone_info = pinfo
+                dstate.wake_event.set()
+                self._json(200, {"ok": True, "host": target_ip, "model": pinfo.get("model", "")})
                 return
             if parsed.path == "/api/settings":
-                payload = json.loads(raw.decode("utf-8"))
-                cfg = load_config()
-                if "skip_nomedia" in payload:
-                    cfg["skip_nomedia"] = bool(payload["skip_nomedia"])
-                save_config(cfg)
-                self._json(200, {"ok": True, "skip_nomedia": cfg["skip_nomedia"]})
+                try:
+                    payload = json.loads(raw.decode("utf-8"))
+                    cfg = load_config()
+                    if "skip_nomedia" in payload:
+                        cfg["skip_nomedia"] = bool(payload["skip_nomedia"])
+                    save_config(cfg)
+                    self._json(200, {"ok": True, "skip_nomedia": cfg["skip_nomedia"]})
+                except Exception as exc:
+                    self._json(400, {"ok": False, "error": str(exc)})
                 return
             if parsed.path == "/api/phone/pull":
-                payload = json.loads(raw.decode("utf-8"))
-                cfg = load_config()
-                remote_path = payload["remotePath"]
-                local_dest = Path(payload.get("localDest") or (Path.home() / "Downloads" / Path(remote_path).name))
-                n = PhoneClient(cfg["host"], int(cfg["port"]), cfg["token"]).download_file(remote_path, local_dest)
-                self._json(200, {"ok": True, "bytes": n, "localPath": str(local_dest)})
+                try:
+                    payload = json.loads(raw.decode("utf-8"))
+                    cfg = load_config()
+                    remote_path = payload["remotePath"]
+                    local_dest = Path(payload.get("localDest") or (Path.home() / "Downloads" / Path(remote_path).name))
+                    n = PhoneClient(cfg["host"], int(cfg["port"]), cfg["token"]).download_file(remote_path, local_dest)
+                    self._json(200, {"ok": True, "bytes": n, "localPath": str(local_dest)})
+                except Exception as exc:
+                    self._json(502, {"ok": False, "error": str(exc)})
                 return
             if parsed.path == "/api/phone/push":
-                payload = json.loads(raw.decode("utf-8"))
-                cfg = load_config()
-                local_src = Path(payload["localPath"])
-                remote_dir = payload.get("remoteDir", "AirBridgeDrop").strip("/")
-                remote_path = f"{remote_dir}/{local_src.name}" if remote_dir else local_src.name
-                n = PhoneClient(cfg["host"], int(cfg["port"]), cfg["token"]).upload_file(local_src, remote_path)
-                self._json(200, {"ok": True, "bytes": n, "remotePath": remote_path})
+                try:
+                    payload = json.loads(raw.decode("utf-8"))
+                    cfg = load_config()
+                    local_src = Path(payload["localPath"])
+                    remote_dir = payload.get("remoteDir", "AirBridgeDrop").strip("/")
+                    remote_path = f"{remote_dir}/{local_src.name}" if remote_dir else local_src.name
+                    n = PhoneClient(cfg["host"], int(cfg["port"]), cfg["token"]).upload_file(local_src, remote_path)
+                    self._json(200, {"ok": True, "bytes": n, "remotePath": remote_path})
+                except Exception as exc:
+                    self._json(502, {"ok": False, "error": str(exc)})
                 return
             if parsed.path == "/api/phone/delete":
-                payload = json.loads(raw.decode("utf-8"))
-                cfg = load_config()
-                PhoneClient(cfg["host"], int(cfg["port"]), cfg["token"]).delete_file(payload["remotePath"])
-                self._json(200, {"ok": True})
+                try:
+                    payload = json.loads(raw.decode("utf-8"))
+                    cfg = load_config()
+                    PhoneClient(cfg["host"], int(cfg["port"]), cfg["token"]).delete_file(payload["remotePath"])
+                    self._json(200, {"ok": True})
+                except Exception as exc:
+                    self._json(502, {"ok": False, "error": str(exc)})
                 return
             if parsed.path == "/api/phone/mkdir":
-                payload = json.loads(raw.decode("utf-8"))
-                cfg = load_config()
-                PhoneClient(cfg["host"], int(cfg["port"]), cfg["token"]).mkdir(payload["remotePath"])
-                self._json(200, {"ok": True})
+                try:
+                    payload = json.loads(raw.decode("utf-8"))
+                    cfg = load_config()
+                    PhoneClient(cfg["host"], int(cfg["port"]), cfg["token"]).mkdir(payload["remotePath"])
+                    self._json(200, {"ok": True})
+                except Exception as exc:
+                    self._json(502, {"ok": False, "error": str(exc)})
                 return
             if parsed.path == "/api/sync":
                 self._json(200, perform_sync_cycle(dstate))
@@ -262,20 +305,26 @@ def start_ui_server(dstate: DaemonState) -> http.server.ThreadingHTTPServer:
                 self._json(200, {"ok": ok, "message": msg})
                 return
             if parsed.path == "/api/folder":
-                payload = json.loads(raw.decode("utf-8"))
-                cfg = load_config()
-                for f in cfg["folders"]:
-                    if f["id"] == payload.get("id"):
-                        if "mode" in payload:
-                            f["mode"] = payload["mode"]
-                        if "enabled" in payload:
-                            f["enabled"] = bool(payload["enabled"])
-                save_config(cfg)
-                self._json(200, {"ok": True})
+                try:
+                    payload = json.loads(raw.decode("utf-8"))
+                    cfg = load_config()
+                    for f in cfg["folders"]:
+                        if f["id"] == payload.get("id"):
+                            if "mode" in payload:
+                                f["mode"] = payload["mode"]
+                            if "enabled" in payload:
+                                f["enabled"] = bool(payload["enabled"])
+                    save_config(cfg)
+                    self._json(200, {"ok": True})
+                except Exception as exc:
+                    self._json(400, {"ok": False, "error": str(exc)})
                 return
             if parsed.path == "/api/cleanup":
-                cfg = load_config()
-                self._json(200, PhoneClient(cfg["host"], int(cfg["port"]), cfg["token"]).cleanup_clutter("archive"))
+                try:
+                    cfg = load_config()
+                    self._json(200, PhoneClient(cfg["host"], int(cfg["port"]), cfg["token"]).cleanup_clutter("archive"))
+                except Exception as exc:
+                    self._json(502, {"ok": False, "error": str(exc)})
                 return
             self._json(404, {"error": "not found"})
 
@@ -437,6 +486,9 @@ def bootstrap_usb(adb_serial: Optional[str] = None, apk_path: Optional[str] = No
             raise RuntimeError("No USB ADB device found")
 
     cfg["adb_serial"] = adb_serial
+    model_out = run_adb(["shell", "getprop ro.product.model"], check=False).stdout.strip()
+    if model_out:
+        cfg["device_name"] = model_out
     ip_out = run_adb(["shell", "ip -f inet addr show wlan0"], check=False).stdout
     m = re.search(r"inet\s+(\d+\.\d+\.\d+\.\d+)/", ip_out)
     phone_ip = m.group(1) if m else cfg["host"]

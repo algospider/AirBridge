@@ -82,7 +82,7 @@ object BridgeConfig {
         }
     }
 
-    fun probeMacPeer(host: String, port: Int = 8788, timeoutMs: Int = 2000): MacPeerInfo? {
+    fun probeMacPeer(host: String, port: Int = 8788, timeoutMs: Int = 2000, token: String? = null): MacPeerInfo? {
         val clean = host.trim()
         if (clean.isEmpty()) return null
         val conn = try {
@@ -93,10 +93,10 @@ object BridgeConfig {
         } catch (_: Throwable) {
             return null
         }
-        return try {
+        val basePeer = try {
             if (conn.responseCode != 200) return null
             val obj = JSONObject(conn.inputStream.bufferedReader().readText())
-            if (obj.optString("role") != "mac") return null
+            if (obj.optString("role") != "mac" || !obj.optBoolean("ok", false)) return null
             MacPeerInfo(
                 host = clean,
                 port = port,
@@ -104,10 +104,34 @@ object BridgeConfig {
                 shareRoot = ""
             )
         } catch (_: Throwable) {
-            null
+            return null
         } finally {
             conn.disconnect()
         }
+        if (!token.isNullOrBlank()) {
+            val authConn = try {
+                (URL("http://$clean:$port/api/v1/mac/info").openConnection() as HttpURLConnection).apply {
+                    setRequestProperty("X-AirBridge-Token", token)
+                    connectTimeout = timeoutMs
+                    readTimeout = timeoutMs
+                }
+            } catch (_: Throwable) {
+                return null
+            }
+            try {
+                if (authConn.responseCode != 200) return null
+                val info = JSONObject(authConn.inputStream.bufferedReader().readText())
+                return basePeer.copy(
+                    name = info.optString("name", basePeer.name).ifBlank { basePeer.name },
+                    shareRoot = info.optString("shareRoot", "")
+                )
+            } catch (_: Throwable) {
+                return null
+            } finally {
+                authConn.disconnect()
+            }
+        }
+        return basePeer
     }
 
     fun isAutoStart(context: Context): Boolean =

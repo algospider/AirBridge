@@ -56,7 +56,7 @@ fun AirBridgeDashboard(
     var selectedTab by remember { mutableIntStateOf(0) }
     var showToken by remember { mutableStateOf(false) }
     var showPairPanel by remember { mutableStateOf(false) }
-    var manualHost by remember(state.macPeer.host) { mutableStateOf(state.macPeer.host.ifBlank { "192.168.1.10" }) }
+    var manualHost by remember(state.macPeer.host) { mutableStateOf(state.macPeer.host) }
     var pairingBusy by remember { mutableStateOf(false) }
     var pairingMsg by remember { mutableStateOf<String?>(null) }
 
@@ -95,7 +95,7 @@ fun AirBridgeDashboard(
         scope.launch {
             pairingBusy = true
             pairingMsg = null
-            val probe = withContext(Dispatchers.IO) { BridgeConfig.probeMacPeer(hostInput) }
+            val probe = withContext(Dispatchers.IO) { BridgeConfig.probeMacPeer(hostInput, token = state.token) }
             pairingBusy = false
             if (probe != null) {
                 BridgeConfig.saveMacPeer(context, probe)
@@ -105,7 +105,7 @@ fun AirBridgeDashboard(
                 showPairPanel = false
                 if (selectedTab == 1) loadMacDirectory(macPath)
             } else {
-                pairingMsg = "No Mac AirBridge found at $hostInput:8788"
+                pairingMsg = "No reachable Mac AirBridge or token mismatch at $hostInput:8788"
             }
         }
     }

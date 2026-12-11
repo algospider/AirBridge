@@ -37,15 +37,29 @@ struct DualFilesView: View {
                         }
                         Rectangle().fill(ObsGlass.divider).frame(height: 1)
                         ScrollView {
-                            LazyVStack(spacing: 0) {
-                                ForEach(vm.phoneEntries) { entry in
-                                    DualFileRow(
-                                        entry: entry,
-                                        folderTint: ObsGlass.accent,
-                                        actionTitle: "-> Mac",
-                                        onOpenDir: { vm.loadPhoneDir(entry.path) },
-                                        onTransfer: { vm.pullFromPhone(entry) }
-                                    )
+                            if let err = vm.phoneError {
+                                Text(err)
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(ObsGlass.textSecondary)
+                                    .padding(.vertical, 16)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            } else if vm.phoneEntries.isEmpty {
+                                Text("Empty folder")
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(ObsGlass.textMuted)
+                                    .padding(.vertical, 16)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            } else {
+                                LazyVStack(spacing: 0) {
+                                    ForEach(vm.phoneEntries) { entry in
+                                        DualFileRow(
+                                            entry: entry,
+                                            folderTint: ObsGlass.accent,
+                                            actionTitle: "-> Mac",
+                                            onOpenDir: { vm.loadPhoneDir(entry.path) },
+                                            onTransfer: { vm.pullFromPhone(entry) }
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -71,15 +85,29 @@ struct DualFilesView: View {
                         }
                         Rectangle().fill(ObsGlass.divider).frame(height: 1)
                         ScrollView {
-                            LazyVStack(spacing: 0) {
-                                ForEach(vm.macEntries) { entry in
-                                    DualFileRow(
-                                        entry: entry,
-                                        folderTint: ObsGlass.live,
-                                        actionTitle: "-> Phone",
-                                        onOpenDir: { vm.loadMacDir(entry.path) },
-                                        onTransfer: { vm.pushToPhone(entry) }
-                                    )
+                            if let err = vm.macError {
+                                Text(err)
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(ObsGlass.textSecondary)
+                                    .padding(.vertical, 16)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            } else if vm.macEntries.isEmpty {
+                                Text("Empty folder")
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(ObsGlass.textMuted)
+                                    .padding(.vertical, 16)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            } else {
+                                LazyVStack(spacing: 0) {
+                                    ForEach(vm.macEntries) { entry in
+                                        DualFileRow(
+                                            entry: entry,
+                                            folderTint: ObsGlass.live,
+                                            actionTitle: "-> Phone",
+                                            onOpenDir: { vm.loadMacDir(entry.path) },
+                                            onTransfer: { vm.pushToPhone(entry) }
+                                        )
+                                    }
                                 }
                             }
                         }

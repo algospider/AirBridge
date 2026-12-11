@@ -7,22 +7,38 @@
 
 Zero-cable, conflict-safe **Android ↔ macOS dual wireless storage bridge** — built with modular Python (`airbridge_core`), native macOS SwiftUI glassmorphism, Jetpack Compose frosted UI, native Finder WebDAV drive mounting (`~/Phone`), and **Android system Files (`DocumentsProvider`)** integration with **`.nomedia` exclusion**.
 
-Companion minimal Android home launcher: [algospider/KansoLauncher](https://github.com/algospider/KansoLauncher).
+Companion minimal Android launcher: [algospider/KansoLauncher](https://github.com/algospider/KansoLauncher).
+
+---
+
+## Install from Releases
+
+Download the latest binaries directly from **[GitHub Releases](https://github.com/algospider/AirBridge/releases/latest)**:
+
+| Platform | Asset | Notes |
+| --- | --- | --- |
+| **macOS 14+** | `AirBridge-macOS-v*-*.zip` | Self-contained `AirBridge.app` (includes bundled Python core + CLI) |
+| **Android 10+** | `AirBridge-Android-v*-release.apk` | Signed APK with WebDAV server, SAF Files provider, tile, and widget |
+| **Core CLI** | `airbridge-core-v*.tar.gz` | Standalone `airbridge_core` package + scripts |
+
+> First-time setup pairs macOS and Android with a 32-character shared token — run `./scripts/bootstrap-usb.sh` once over USB (requires ADB), or enter the phone/Mac LAN IP and copy the pair token directly in either app.
 
 ---
 
 ## Core Capabilities
 
 - **Dual Wireless Storage Access**
-  - **Mac → Phone**: Mount full Android storage natively in Finder at `~/Phone` over loopback-authenticated **WebDAV Class 2**, or manage files in the dual-pane Mac app.
-  - **Phone → Mac**: Access Mac storage directly inside Android's system **Files** app (`MacDocumentsProvider`, `com.algospider.airbridge.documents`) using on-demand HTTP `Range` streaming (`StorageManager.openProxyFileDescriptor`) or inside AirBridge's **Mac Files** tab.
-- **`.nomedia` Privacy & Zero Unwanted Media Backup**:
+  - **Mac → Phone**: Mount Android storage natively in Finder at `~/Phone` over loopback-authenticated **WebDAV Class 2** (streaming 128 KB chunks cleanly without buffering multi-GB videos in RAM), or browse/transfer side-by-side in the **Dual Files** view with shared **A-Z / Newest / Largest** sorting.
+  - **Phone → Mac**: Browse Mac folders directly inside Android's system **Files** app (`MacDocumentsProvider`, `com.algospider.airbridge.documents`) using on-demand HTTP `Range` streaming (`StorageManager.openProxyFileDescriptor` over HTTP/1.1 keep-alive), or manage files in AirBridge's **Mac Files** tab.
+- **`.nomedia` Privacy & Zero Unwanted Media Backup**
   - Sync skips nested directories marked with `.nomedia` as well as `.thumbnails`.
-  - Accessing Mac files through Android's system **Files** provider keeps them on your Mac — never scanned by Samsung Gallery or backed up to Google Photos.
+  - Accessing Mac files through Android's system **Files** provider keeps them on your Mac — never scanned into Gallery or backed up to Google Photos.
   - Toggle **Hide Drop folder from Gallery (`.nomedia`)** to place `.nomedia` inside `/sdcard/AirBridgeDrop`.
-- **Conflict-Safe 3-Way Sync (`~/PhoneSync` ↔ `/sdcard`)**: SQLite-backed baseline tracking preserves concurrent edits with timestamped `.conflict-*` copies rather than overwriting data.
-- **Zero-Battery Stop & Quit Lifecycle**: No persistent `KeepAlive` LaunchAgent on Mac and `autoStart = false` default on Android. Tapping **Quit** unmounts `~/Phone`, terminates `airbridge` & `dns-sd`, and stops the Android foreground service.
-- **Reliable Auto-Discovery + Manual Pair**: Automatic `mDNS` (`_airbridge._tcp` / `_airbridge-mac._tcp`), ADB `wlan0`, and ARP resolution plus one-tap **Connect IP** fallback across routers and hotspots.
+- **Conflict-Safe 3-Way Sync (`~/PhoneSync` ↔ `/sdcard`)**
+  - SQLite-backed baseline tracks actual Android server `mtimeMs` after uploads to avoid FUSE timestamp drift, preserving simultaneous edits with timestamped `.conflict-*` copies.
+- **Fast Discovery & Zero-Battery Quit Lifecycle**
+  - Auto-discovers over mDNS (`_airbridge._tcp` / `_airbridge-mac._tcp`), ADB `wlan0`, and parallel ARP probing, plus token-verified **Connect IP** fallback.
+  - Non-blocking Mac control API (`127.0.0.1:8765`), no persistent `KeepAlive` LaunchAgent on Mac, and `autoStart = false` default on Android. **Quit** cleanly unmounts `~/Phone`, shuts down the daemon & `dns-sd`, and stops the Android foreground service.
 
 ---
 
@@ -31,9 +47,9 @@ Companion minimal Android home launcher: [algospider/KansoLauncher](https://gith
 ```
 AirBridge/
 ├── .github/workflows/
-│   ├── ci.yml                 # Python tests, macOS SwiftUI build, Android unit tests & APKs
+│   ├── ci.yml                 # Python tests, macOS SwiftUI bundle, Android tests & APKs
 │   └── release.yml            # Multi-platform GitHub Release (APK + macOS .zip + Core + SHA-256)
-├── version.properties         # Shared SemVer version source (VERSION_NAME / VERSION_CODE)
+├── version.properties         # Shared SemVer source (VERSION_NAME / VERSION_CODE)
 ├── CHANGELOG.md
 ├── bin/airbridge              # CLI wrapper
 ├── core/                      # Modular Python package (airbridge_core)
@@ -44,49 +60,61 @@ AirBridge/
 │   └── Sources/AirBridgeMac/  # Theme, Models, Services, Views, App
 ├── android/                   # Modular Kotlin + Compose + SAF Android App
 │   └── app/src/main/java/com/algospider/airbridge/
-│       ├── config/            # BridgeModels, BridgeConfig (.nomedia + LAN probe)
-│       ├── net/               # BridgeServer (WebDAV Class 2 + REST), MacApiClient
+│       ├── config/            # BridgeModels, BridgeConfig (.nomedia + LAN/token probe)
+│       ├── net/               # BridgeServer (WebDAV Class 2 + O(1) Range), MacApiClient
 │       ├── saf/               # MacDocumentsProvider (Android Files + HTTP Range)
 │       └── ui/                # theme (GlassTheme), components, screens, AirBridgeDashboard
 └── scripts/
-    ├── build-all.sh           # Runs Python + Android tests and builds AirBridge.app + APK
+    ├── build-all.sh           # Runs Python + Android tests and builds self-contained AirBridge.app + APK
     ├── bootstrap-usb.sh       # USB ADB initial pairing & Wireless ADB provisioning
     └── release.sh             # SemVer bump, changelog update, annotated tag & push
 ```
 
 ---
 
-## Quick Start
+## Build from Source & CLI Reference
+
+### Prerequisites
+
+- **macOS 14+** with Xcode Command Line Tools (`swiftc`) and **Python 3.10+**
+- **Java 21** + **Android SDK** (for building the APK locally)
+- **ADB** (`brew install android-platform-tools`) only if using USB auto-pairing
+
+### Build & Pair
 
 ```bash
 git clone https://github.com/algospider/AirBridge.git
 cd AirBridge
 
-# 1. Build macOS app bundle, CLI symlink, and Android APK + run all unit tests
+# 1. Run Python + Android tests and build /Applications/AirBridge.app + Android APK
 ./scripts/build-all.sh
 
-# 2. Pair a USB-connected Android device once (installs APK & provisions secure 32-char token)
+# 2. Optional: pair a USB-connected Android phone once (installs APK & provisions shared token)
 ./scripts/bootstrap-usb.sh
 ```
 
 ### CLI Commands
 
 ```bash
-airbridge status        # Phone telemetry, LAN IP, and ~/Phone Finder mount status
-airbridge connect [ip]  # Auto-discover or manually connect to phone IP
-airbridge sync          # Run incremental 3-way folder sync immediately
-airbridge mount         # Mount phone wirelessly in Finder (~/Phone)
-airbridge stop          # Unmount Finder & stop Mac daemon (0% idle CPU)
-airbridge quit          # Stop daemon, unmount ~/Phone, and quit AirBridge.app
+airbridge status              # Phone telemetry, LAN IP, and ~/Phone Finder mount status
+airbridge connect [ip]        # Auto-discover or manually connect to phone IP
+airbridge discover            # Discover phone on Wi-Fi (mDNS / ADB / parallel ARP)
+airbridge sync [--dry-run]    # Run or preview incremental 3-way folder sync
+airbridge mount               # Mount phone storage wirelessly in Finder (~/Phone)
+airbridge unmount             # Unmount ~/Phone Finder volume
+airbridge stop                # Unmount Finder & stop Mac daemon (0% idle CPU)
+airbridge quit                # Stop daemon, unmount ~/Phone, and quit AirBridge.app
+airbridge cleanup-clutter     # Archive stray root .xml dumps on phone to /sdcard/AirBridgeTrash
 ```
 
 ---
 
 ## Security & Sync Safeguards
 
-- Both Android (`8787`) and Mac (`8788`) servers enforce constant-time shared token verification (`hmac.compare_digest` / `MessageDigest.isEqual`).
-- `MacShareServer` enforces strict root containment and blocks sensitive Mac directories/files (`.ssh`, `.gnupg`, `.aws`, `Library`, `.env`, keys/keystores).
-- `Camera` (`DCIM/Camera`) and `Downloads` backup rules default to **opt-in (`enabled: false`)** to prevent multi-gigabyte surprises until enabled.
+- Both Android (`8787`) and Mac (`8788`) servers enforce constant-time token verification (`hmac.compare_digest` / `MessageDigest.isEqual`).
+- `MacShareServer` enforces strict root containment and blocks sensitive Mac directories/files (`.ssh`, `.gnupg`, `.aws`, `.kube`, `.airbridge`, `.android`, `.docker`, `.npm`, `.gradle`, `.cache`, `Library`, `.env`, keys/keystores).
+- File downloads and uploads write atomically via `.airbridge_tmp_*` staging files before replacing destinations.
+- `Camera` (`DCIM/Camera`) and `Downloads` (`Download`) rules default to **opt-in (`enabled: false`)** to prevent unexpected multi-gigabyte transfers until enabled.
 
 ---
 
@@ -98,4 +126,4 @@ Releases follow **Semantic Versioning** from [`version.properties`](version.prop
 ./scripts/release.sh 2.1.0
 ```
 
-Running `release.sh` updates `version.properties`, syncs Python package metadata and [`CHANGELOG.md`](CHANGELOG.md), builds & tests locally, tags `v2.1.0`, and triggers [`.github/workflows/release.yml`](.github/workflows/release.yml) to build and attach **Android APKs**, **macOS `AirBridge.app.zip`**, **core tarball**, and **SHA-256 checksums**.
+Running `release.sh` updates `version.properties`, syncs Python metadata and [`CHANGELOG.md`](CHANGELOG.md), builds and tests locally, tags `vX.Y.Z`, and triggers [`.github/workflows/release.yml`](.github/workflows/release.yml) to publish **Android APKs**, self-contained **macOS `AirBridge.app.zip`**, **core tarball**, and **SHA-256 checksums**.

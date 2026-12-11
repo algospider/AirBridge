@@ -16,7 +16,9 @@ import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
+import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 
 class BridgeService : Service() {
 
@@ -25,6 +27,8 @@ class BridgeService : Service() {
     private var nsdManager: NsdManager? = null
     private var registrationListener: NsdManager.RegistrationListener? = null
     private var macDiscoveryListener: NsdManager.DiscoveryListener? = null
+    private val pendingMacResolves = ConcurrentLinkedQueue<NsdServiceInfo>()
+    private val resolvingMac = AtomicBoolean(false)
     private val bgExecutor = Executors.newSingleThreadExecutor()
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -173,21 +177,8 @@ class BridgeService : Service() {
                 override fun onDiscoveryStarted(regType: String) {}
                 override fun onServiceFound(serviceInfo: NsdServiceInfo) {
                     if (serviceInfo.serviceType.contains("_airbridge-mac._tcp")) {
-                        mgr.resolveService(serviceInfo, object : NsdManager.ResolveListener {
-                            override fun onResolveFailed(si: NsdServiceInfo, errorCode: Int) {}
-                            override fun onServiceResolved(resolved: NsdServiceInfo) {
-                                val hostAddr = resolved.host?.hostAddress ?: return
-                                val peer = MacPeerInfo(
-                                    host = hostAddr,
-                                    port = resolved.port,
-                                    name = resolved.serviceName.ifBlank { "Mac" },
-                                    shareRoot = BridgeConfig.getMacPeer(this@BridgeService).shareRoot
-                                )
-                                BridgeConfig.saveMacPeer(this@BridgeService, peer)
-                                AirBridgeApp.updateState { it.copy(macPeer = peer) }
-                                MacDocumentsProvider.notifyRootsChanged(this@BridgeService)
-                            }
-                        })
+                        pendingMacResolves.add(serviceInfo)
+                        drainMacResolveQueue(mgr)
                     }
                 }
                 override fun onServiceLost(serviceInfo: NsdServiceInfo) {}
@@ -198,6 +189,43 @@ class BridgeService : Service() {
             macDiscoveryListener = disc
             mgr.discoverServices("_airbridge-mac._tcp.", NsdManager.PROTOCOL_DNS_SD, disc)
         } catch (_: Throwable) {
+        }
+    }
+
+    private fun drainMacResolveQueue(mgr: NsdManager) {
+        if (!resolvingMac.compareAndSet(false, true)) return
+        val next = pendingMacResolves.poll()
+        if (next == null) {
+            resolvingMac.set(false)
+            return
+        }
+        try {
+            @Suppress("DEPRECATION")
+            mgr.resolveService(next, object : NsdManager.ResolveListener {
+                override fun onResolveFailed(si: NsdServiceInfo, errorCode: Int) {
+                    resolvingMac.set(false)
+                    drainMacResolveQueue(mgr)
+                }
+
+                override fun onServiceResolved(resolved: NsdServiceInfo) {
+                    val hostAddr = resolved.host?.hostAddress
+                    if (!hostAddr.isNullOrBlank()) {
+                        val peer = MacPeerInfo(
+                            host = hostAddr,
+                            port = resolved.port,
+                            name = resolved.serviceName.ifBlank { "Mac" },
+                            shareRoot = BridgeConfig.getMacPeer(this@BridgeService).shareRoot
+                        )
+                        BridgeConfig.saveMacPeer(this@BridgeService, peer)
+                        AirBridgeApp.updateState { it.copy(macPeer = peer) }
+                        MacDocumentsProvider.notifyRootsChanged(this@BridgeService)
+                    }
+                    resolvingMac.set(false)
+                    drainMacResolveQueue(mgr)
+                }
+            })
+        } catch (_: Throwable) {
+            resolvingMac.set(false)
         }
     }
 

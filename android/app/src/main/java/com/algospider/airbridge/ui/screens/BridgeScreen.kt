@@ -214,6 +214,17 @@ fun BridgeScreen(
                                         ),
                                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                                         keyboardActions = KeyboardActions(onDone = { onConnectManual() }),
+                                        decorationBox = { inner ->
+                                            if (manualHost.isEmpty()) {
+                                                Text(
+                                                    "e.g. 192.168.1.50",
+                                                    color = AirGlassTokens.TextMuted,
+                                                    fontSize = 14.sp,
+                                                    fontFamily = FontFamily.Monospace
+                                                )
+                                            }
+                                            inner()
+                                        },
                                         modifier = Modifier.fillMaxWidth()
                                     )
                                 }

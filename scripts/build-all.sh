@@ -18,6 +18,9 @@ mkdir -p "$APP_BUNDLE/Contents/MacOS" "$APP_BUNDLE/Contents/Resources"
 cp "$REPO_DIR/macos/Info.plist" "$APP_BUNDLE/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${VERSION_NAME}" "$APP_BUNDLE/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${VERSION_CODE}" "$APP_BUNDLE/Contents/Info.plist"
+cp -R "$REPO_DIR/bin" "$REPO_DIR/core" "$APP_BUNDLE/Contents/Resources/"
+find "$APP_BUNDLE/Contents/Resources/core" -name "__pycache__" -type d -exec rm -rf {} + 2>/dev/null || true
+chmod +x "$APP_BUNDLE/Contents/Resources/bin/airbridge"
 swiftc -O \
   "$REPO_DIR/macos/Sources/AirBridgeMac/Theme/"*.swift \
   "$REPO_DIR/macos/Sources/AirBridgeMac/Models/"*.swift \

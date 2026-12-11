@@ -11,6 +11,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from airbridge_core import mac_share, sync_engine, webdav_proxy  # noqa: E402
+from airbridge_core.client import PhoneClient  # noqa: E402
 from airbridge_core.db import SyncDatabase  # noqa: E402
 
 
@@ -63,12 +64,15 @@ class SyncAndShareTests(unittest.TestCase):
     def test_sync_db_roundtrip(self):
         with tempfile.TemporaryDirectory() as td:
             db = SyncDatabase(Path(td) / "sync.db")
-            db.upsert_state("drop", "notes/a.md", 12, 1000, 12, 1000)
-            self.assertEqual(db.get_baseline("drop")["notes/a.md"], (12, 1000, 12, 1000))
-            db.log_transfer("drop", "upload", "notes/a.md", 12)
-            self.assertEqual(len(db.recent_history()), 1)
-            db.remove_state("drop", "notes/a.md")
-            self.assertEqual(db.get_baseline("drop"), {})
+            try:
+                db.upsert_state("drop", "notes/a.md", 12, 1000, 12, 1000)
+                self.assertEqual(db.get_baseline("drop")["notes/a.md"], (12, 1000, 12, 1000))
+                db.log_transfer("drop", "upload", "notes/a.md", 12)
+                self.assertEqual(len(db.recent_history()), 1)
+                db.remove_state("drop", "notes/a.md")
+                self.assertEqual(db.get_baseline("drop"), {})
+            finally:
+                db.conn.close()
 
     def test_nomedia_folder_excluded_from_scan(self):
         with tempfile.TemporaryDirectory() as td:
@@ -145,18 +149,23 @@ class SyncAndShareTests(unittest.TestCase):
                 hdrs = {"X-AirBridge-Token": "tok-range-123", "Connection": "close"}
                 conn = http.client.HTTPConnection("127.0.0.1", port, timeout=3)
                 conn.request("GET", "/api/v1/mac/list")
-                self.assertEqual(conn.getresponse().status, 401)
+                r401 = conn.getresponse()
+                r401.read()
+                self.assertEqual(r401.status, 401)
                 conn.close()
 
                 conn = http.client.HTTPConnection("127.0.0.1", port, timeout=3)
                 conn.request("GET", "/api/v1/mac/list", headers=hdrs)
-                listing = json.loads(conn.getresponse().read().decode("utf-8"))
+                r200 = conn.getresponse()
+                listing = json.loads(r200.read().decode("utf-8"))
                 conn.close()
                 self.assertEqual([e["name"] for e in listing["entries"]], ["Desktop", "Documents", ".hidden_work"])
 
                 conn = http.client.HTTPConnection("127.0.0.1", port, timeout=3)
                 conn.request("GET", "/api/v1/mac/file?path=.ssh/id_ed25519", headers=hdrs)
-                self.assertEqual(conn.getresponse().status, 404)
+                r404 = conn.getresponse()
+                r404.read()
+                self.assertEqual(r404.status, 404)
                 conn.close()
 
                 conn = http.client.HTTPConnection("127.0.0.1", port, timeout=3)
@@ -175,17 +184,93 @@ class SyncAndShareTests(unittest.TestCase):
 
                 conn = http.client.HTTPConnection("127.0.0.1", port, timeout=3)
                 conn.request("GET", "/api/v1/mac/file?path=Documents/range_sample.bin", headers={**hdrs, "Range": "bytes=4-9"})
-                chunk = conn.getresponse().read()
+                gchunk = conn.getresponse()
+                chunk = gchunk.read()
                 conn.close()
                 self.assertEqual(chunk, b"456789")
 
                 paused[0] = True
                 conn = http.client.HTTPConnection("127.0.0.1", port, timeout=3)
                 conn.request("GET", "/api/v1/mac/list", headers=hdrs)
-                self.assertEqual(conn.getresponse().status, 503)
+                r503 = conn.getresponse()
+                r503.read()
+                self.assertEqual(r503.status, 503)
                 conn.close()
             finally:
                 srv.stop()
+
+    def test_webdav_proxy_streams_large_payload_and_upload_meta(self):
+        import http.server
+
+        payload = b"AIRBRIDGE-STREAM-BLOCK-" * 40000  # ~920 KB > single 128 KB proxy chunk
+        stored = {}
+
+        class Upstream(http.server.BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def log_message(self, *a):
+                pass
+
+            def do_PUT(self):
+                length = int(self.headers.get("Content-Length", "0"))
+                data = self.rfile.read(length)
+                stored["data"] = data
+                if self.path.startswith("/api/v1/file"):
+                    body = json.dumps({"ok": True, "bytes": len(data), "mtimeMs": 1700000123000}).encode("utf-8")
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                else:
+                    self.send_response(201)
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+
+            def do_GET(self):
+                data = stored.get("data", b"")
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Upstream)
+        up_port = srv.server_address[1]
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            proxy_port = s.getsockname()[1]
+
+        proxy = webdav_proxy.WebDavProxyServer(lambda: ("127.0.0.1", up_port, "tok-stream"), proxy_port)
+        proxy.start()
+        try:
+            conn = http.client.HTTPConnection("127.0.0.1", proxy_port, timeout=10)
+            conn.request("PUT", "/large.bin", body=payload, headers={"Content-Length": str(len(payload))})
+            resp = conn.getresponse()
+            resp.read()
+            self.assertEqual(resp.status, 201)
+            conn.close()
+
+            conn = http.client.HTTPConnection("127.0.0.1", proxy_port, timeout=10)
+            conn.request("GET", "/large.bin")
+            g_resp = conn.getresponse()
+            downloaded = g_resp.read()
+            conn.close()
+            self.assertEqual(g_resp.status, 200)
+            self.assertEqual(downloaded, payload)
+
+            with tempfile.TemporaryDirectory() as td:
+                f = Path(td) / "sample.bin"
+                f.write_bytes(b"hello-sync")
+                client = PhoneClient("127.0.0.1", up_port, "tok-stream")
+                sent, remote_mtime = client.upload_file_with_meta(f, "Drop/sample.bin")
+                self.assertEqual(sent, 10)
+                self.assertEqual(remote_mtime, 1700000123000)
+        finally:
+            proxy.stop()
+            srv.shutdown()
+            srv.server_close()
 
 
 if __name__ == "__main__":

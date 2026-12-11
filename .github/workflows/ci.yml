@@ -29,6 +29,9 @@ jobs:
           cp macos/Info.plist "$APP_BUNDLE/Contents/Info.plist"
           /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${VERSION_NAME}" "$APP_BUNDLE/Contents/Info.plist"
           /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${VERSION_CODE}" "$APP_BUNDLE/Contents/Info.plist"
+          cp -R bin core "$APP_BUNDLE/Contents/Resources/"
+          find "$APP_BUNDLE/Contents/Resources/core" -name "__pycache__" -type d -exec rm -rf {} + 2>/dev/null || true
+          chmod +x "$APP_BUNDLE/Contents/Resources/bin/airbridge"
           swiftc -O \
             macos/Sources/AirBridgeMac/Theme/*.swift \
             macos/Sources/AirBridgeMac/Models/*.swift \

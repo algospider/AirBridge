@@ -326,7 +326,10 @@ class MacDocumentsProvider : DocumentsProvider() {
             }
             return try {
                 val code = conn.responseCode
-                if (code >= 400) throw ErrnoException("onRead", OsConstants.EIO)
+                if (code >= 400) {
+                    conn.disconnect()
+                    throw ErrnoException("onRead", OsConstants.EIO)
+                }
                 val chunk = conn.inputStream.use { it.readBytes() }
                 bufStart = offset
                 bufLen = chunk.size
@@ -337,9 +340,8 @@ class MacDocumentsProvider : DocumentsProvider() {
             } catch (e: ErrnoException) {
                 throw e
             } catch (_: Throwable) {
-                throw ErrnoException("onRead", OsConstants.EIO)
-            } finally {
                 conn.disconnect()
+                throw ErrnoException("onRead", OsConstants.EIO)
             }
         }
 

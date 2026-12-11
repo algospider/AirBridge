@@ -9,7 +9,7 @@ import threading
 import urllib.parse
 import urllib.request
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, Tuple
 
 _DIRECT_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
@@ -51,17 +51,17 @@ class PhoneClient:
     def _open(self, req: urllib.request.Request, timeout: float):
         return _DIRECT_OPENER.open(req, timeout=timeout)
 
-    def health(self) -> Optional[Dict[str, Any]]:
+    def health(self, timeout: float = 2.5) -> Optional[Dict[str, Any]]:
         try:
             req = urllib.request.Request(f"{self.base_url}/health", method="GET")
-            with self._open(req, timeout=2.5) as resp:
+            with self._open(req, timeout=timeout) as resp:
                 return json.loads(resp.read().decode("utf-8"))
         except Exception:
             return None
 
-    def info(self) -> Dict[str, Any]:
+    def info(self, timeout: Optional[float] = None) -> Dict[str, Any]:
         req = urllib.request.Request(f"{self.base_url}/api/v1/info", headers=self._headers(), method="GET")
-        with self._open(req, timeout=self.timeout) as resp:
+        with self._open(req, timeout=timeout or self.timeout) as resp:
             return json.loads(resp.read().decode("utf-8"))
 
     def manifest(self, remote_path: str, respect_nomedia: bool = True) -> Dict[str, Any]:
@@ -97,7 +97,7 @@ class PhoneClient:
                 tmp.unlink(missing_ok=True)
             raise
 
-    def upload_file(self, local_src: Path, remote_path: str) -> int:
+    def upload_file_with_meta(self, local_src: Path, remote_path: str) -> Tuple[int, Optional[int]]:
         st = local_src.stat()
         mtime_ms = int(st.st_mtime * 1000)
         size = st.st_size
@@ -125,12 +125,23 @@ class PhoneClient:
                     self._reset_conn()
                 if resp.status >= 300:
                     raise RuntimeError(f"Upload failed ({resp.status}): {body.decode('utf-8', 'ignore')}")
-                return sent
+                remote_mtime: Optional[int] = None
+                try:
+                    meta = json.loads(body.decode("utf-8"))
+                    if isinstance(meta.get("mtimeMs"), int) and meta["mtimeMs"] > 0:
+                        remote_mtime = int(meta["mtimeMs"])
+                except Exception:
+                    pass
+                return sent, remote_mtime
             except (http.client.HTTPException, OSError):
                 self._reset_conn()
                 if attempt == 1:
                     raise
-        return 0
+        return 0, None
+
+    def upload_file(self, local_src: Path, remote_path: str) -> int:
+        sent, _ = self.upload_file_with_meta(local_src, remote_path)
+        return sent
 
     def delete_file(self, remote_path: str) -> None:
         qs = urllib.parse.urlencode({"path": remote_path})
@@ -154,8 +165,8 @@ class PhoneClient:
         with self._open(req, timeout=15.0) as resp:
             return json.loads(resp.read().decode("utf-8"))
 
-    def list_dir(self, remote_path: str = "") -> Dict[str, Any]:
-        qs = urllib.parse.urlencode({"path": remote_path})
+    def list_dir(self, remote_path: str = "", sort_by: str = "name") -> Dict[str, Any]:
+        qs = urllib.parse.urlencode({"path": remote_path, "sort": sort_by})
         req = urllib.request.Request(f"{self.base_url}/api/v1/ls?{qs}", headers=self._headers(), method="GET")
         with self._open(req, timeout=15.0) as resp:
             return json.loads(resp.read().decode("utf-8"))

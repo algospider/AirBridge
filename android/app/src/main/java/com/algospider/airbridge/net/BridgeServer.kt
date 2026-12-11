@@ -348,15 +348,25 @@ class BridgeServer(
                     "PUT" -> {
                         val parent = target.parentFile
                         if (parent != null && !parent.exists()) parent.mkdirs()
-                        val written = writeRequestBodyToFile(input, target, isChunked, contentLength)
+                        val wrote = writeRequestBodyToFile(input, target, isChunked, contentLength)
                         val mtime = query["mtime"]?.toLongOrNull()
                         if (mtime != null && mtime > 0L) {
                             target.setLastModified(mtime)
                         }
                         scanMedia(target)
                         BridgeConfig.invalidateStorageCache()
-                        AirBridgeApp.recordTransfer(rel, "UP", written)
-                        sendJson(output, 200, JSONObject().put("ok", true).put("path", rel).put("bytes", written).toString(), keepAlive)
+                        AirBridgeApp.recordTransfer(rel, "UP", wrote)
+                        sendJson(
+                            output,
+                            200,
+                            JSONObject()
+                                .put("ok", true)
+                                .put("path", rel)
+                                .put("bytes", wrote)
+                                .put("mtimeMs", target.lastModified())
+                                .toString(),
+                            keepAlive
+                        )
                     }
                     "DELETE" -> {
                         drainBody(input, isChunked, contentLength)
@@ -364,8 +374,10 @@ class BridgeServer(
                             sendJson(output, 403, JSONObject().put("error", "Cannot delete storage root").toString(), keepAlive)
                             return
                         }
-                        val ok = if (target.exists()) target.deleteRecursively() else true
+                        val hadFile = target.exists()
+                        val ok = if (hadFile) target.deleteRecursively() else true
                         if (ok) {
+                            if (hadFile) scanMediaPath(target.absolutePath)
                             BridgeConfig.invalidateStorageCache()
                             AirBridgeApp.recordTransfer(rel, "DEL", 0L)
                         }
@@ -403,6 +415,7 @@ class BridgeServer(
             "/api/v1/ls" -> {
                 drainBody(input, isChunked, contentLength)
                 val rel = query["path"].orEmpty().trim('/')
+                val sortBy = query["sort"].orEmpty().lowercase(Locale.US)
                 val target = resolveSafeFile(rel)
                 if (target == null || !target.exists() || !target.isDirectory) {
                     sendJson(output, 404, JSONObject().put("error", "Directory not found").toString(), keepAlive)
@@ -410,9 +423,12 @@ class BridgeServer(
                 }
                 val arr = JSONArray()
                 val basePath = rootDir.canonicalPath
-                val children = target.listFiles()?.sortedWith(
-                    compareBy<File>({ !it.isDirectory }, { it.name.startsWith(".") }, { it.name.lowercase(Locale.US) })
-                ) ?: emptyList()
+                val rawChildren = target.listFiles()?.toList() ?: emptyList()
+                val children = when (sortBy) {
+                    "mtime" -> rawChildren.sortedWith(compareBy<File>({ !it.isDirectory }, { -it.lastModified() }, { it.name.lowercase(Locale.US) }))
+                    "size" -> rawChildren.sortedWith(compareBy<File>({ !it.isDirectory }, { if (it.isDirectory) 0L else -it.length() }, { it.name.lowercase(Locale.US) }))
+                    else -> rawChildren.sortedWith(compareBy<File>({ !it.isDirectory }, { it.name.startsWith(".") }, { it.name.lowercase(Locale.US) }))
+                }
                 for (child in children) {
                     if (shouldIgnoreSyncEntry(child.name)) continue
                     val relChild = child.canonicalPath.removePrefix(basePath).trimStart('/')
@@ -629,6 +645,10 @@ class BridgeServer(
                     return
                 }
                 val ok = target.deleteRecursively()
+                if (ok) {
+                    scanMediaPath(target.absolutePath)
+                    BridgeConfig.invalidateStorageCache()
+                }
                 if (ok && !target.name.startsWith("._") && target.name != ".DS_Store") {
                     AirBridgeApp.recordTransfer(decodedRel, "DEL", 0L)
                 }
@@ -750,7 +770,7 @@ class BridgeServer(
         val isoDate = formatIsoDate(mtime)
         val size = if (isDir) 0L else file.length()
         val etag = "\"${size}-${mtime}\""
-        val name = xmlEscape(if (file.canonicalPath == rootDir.canonicalPath) "Galaxy S25" else file.name)
+        val name = xmlEscape(if (file.canonicalPath == rootDir.canonicalPath) Build.MODEL.ifBlank { "Android" } else file.name)
 
         sb.append("  <D:response>\n")
         sb.append("    <D:href>").append(xmlEscape(href)).append("</D:href>\n")
@@ -846,12 +866,7 @@ class BridgeServer(
         if (!headOnly && contentLen > 0L) {
             FileInputStream(file).use { fis ->
                 if (start > 0L) {
-                    var toSkip = start
-                    while (toSkip > 0L) {
-                        val skipped = fis.skip(toSkip)
-                        if (skipped <= 0L) break
-                        toSkip -= skipped
-                    }
+                    fis.channel.position(start)
                 }
                 val buf = ByteArray(128 * 1024)
                 var remaining = contentLen
@@ -1053,6 +1068,13 @@ class BridgeServer(
             if (file.isFile) {
                 MediaScannerConnection.scanFile(context, arrayOf(file.absolutePath), null, null)
             }
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun scanMediaPath(absPath: String) {
+        try {
+            MediaScannerConnection.scanFile(context, arrayOf(absPath), null, null)
         } catch (_: Throwable) {
         }
     }

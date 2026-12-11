@@ -1,21 +1,22 @@
-"""mDNS (dns-sd), ADB, and ARP wireless discovery + outbound IP resolution."""
+"""mDNS (dns-sd), ADB, and parallel ARP wireless discovery + outbound IP resolution."""
 
 from __future__ import annotations
 
+import concurrent.futures
 import re
 import shutil
 import socket
 import subprocess
 import time
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 from .client import PhoneClient
 from .config import DEFAULT_PHONE_PORT
 
 
-def probe_host(ip: str, port: int) -> Optional[Dict[str, Any]]:
-    return PhoneClient(ip, port, "").health()
+def probe_host(ip: str, port: int, timeout: float = 1.5) -> Optional[Dict[str, Any]]:
+    return PhoneClient(ip, port, "", timeout=timeout).health(timeout=timeout)
 
 
 def get_outbound_ip_for(remote_host: str, remote_port: int = 8787) -> str:
@@ -52,8 +53,10 @@ def discover_phone_ip(cfg: Dict[str, Any]) -> Optional[str]:
             proc.kill()
             proc.wait(timeout=1.0)
         for line in out.splitlines():
-            if "AirBridge" in line:
-                instance = line.split()[-1].strip()
+            if "_airbridge._tcp." in line and "Add" in line:
+                instance = line.split("_airbridge._tcp.", 1)[-1].strip()
+                if not instance:
+                    continue
                 rproc = subprocess.Popen(
                     ["dns-sd", "-L", instance, "_airbridge._tcp", "local."],
                     stdout=subprocess.PIPE,
@@ -100,14 +103,30 @@ def discover_phone_ip(cfg: Dict[str, Any]) -> Optional[str]:
         except Exception:
             pass
 
-    # 3. Probe ARP cache peers
+    # 3. Probe ARP cache peers concurrently (avoids multi-second serial stalls)
     try:
         arp = subprocess.run(["arp", "-an"], capture_output=True, text=True, timeout=2)
+        candidates: List[str] = []
+        seen = set()
         for ip in re.findall(r"\((\d+\.\d+\.\d+\.\d+)\)", arp.stdout):
-            if ip.endswith(".255") or ip.endswith(".1"):
+            if ip.endswith(".255") or ip.endswith(".1") or ip.startswith("224.") or ip == "255.255.255.255":
                 continue
-            if probe_host(ip, port):
-                return ip
+            if ip not in seen:
+                seen.add(ip)
+                candidates.append(ip)
+        if candidates:
+            pool = concurrent.futures.ThreadPoolExecutor(max_workers=min(12, len(candidates)))
+            try:
+                future_to_ip = {pool.submit(probe_host, ip, port, 1.2): ip for ip in candidates}
+                for fut in concurrent.futures.as_completed(future_to_ip):
+                    try:
+                        if fut.result():
+                            pool.shutdown(wait=False, cancel_futures=True)
+                            return future_to_ip[fut]
+                    except Exception:
+                        pass
+            finally:
+                pool.shutdown(wait=False, cancel_futures=True)
     except Exception:
         pass
 

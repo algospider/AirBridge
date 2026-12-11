@@ -36,7 +36,7 @@ struct BridgeOverviewView: View {
                     GlassPanel {
                         VStack(alignment: .leading, spacing: 10) {
                             HStack {
-                                Label("Galaxy Storage", systemImage: "iphone")
+                                Label(vm.status?.config.device_name ?? "Phone Storage", systemImage: "iphone")
                                     .font(.system(size: 14, weight: .semibold))
                                 Spacer()
                                 if let p = vm.status?.phone {
@@ -60,7 +60,7 @@ struct BridgeOverviewView: View {
                                         .foregroundStyle(ObsGlass.accent)
                                 }
                             } else {
-                                Text(vm.status?.paused == true ? "Stopped" : "Open AirBridge on Galaxy S25 to connect...")
+                                Text(vm.status?.paused == true ? "Stopped" : "Open AirBridge on your phone to connect...")
                                     .font(.system(size: 13))
                                     .foregroundStyle(ObsGlass.textSecondary)
                             }

@@ -241,10 +241,13 @@ def run_sync(
                         summary.downloaded += 1
                         summary.bytes_transferred += n
                 elif act.op == "upload":
-                    n = client.upload_file(local_file, remote_file)
+                    if hasattr(client, "upload_file_with_meta"):
+                        n, remote_mtime = client.upload_file_with_meta(local_file, remote_file)
+                    else:
+                        n, remote_mtime = client.upload_file(local_file, remote_file), None
                     st = local_file.stat()
                     lm = int(st.st_mtime * 1000)
-                    db.upsert_state(pid, act.rel_path, st.st_size, lm, st.st_size, lm)
+                    db.upsert_state(pid, act.rel_path, st.st_size, lm, st.st_size, remote_mtime or lm)
                     db.log_transfer(pid, "upload", act.rel_path, n)
                     with sum_lock:
                         summary.uploaded += 1
@@ -268,10 +271,13 @@ def run_sync(
                     c_local = local_dir / c_rel
                     client.download_file(remote_file, c_local, remote_map[act.rel_path].mtime_ms)
                     client.upload_file(c_local, f"{remote_root}/{c_rel}")
-                    n = client.upload_file(local_file, remote_file)
+                    if hasattr(client, "upload_file_with_meta"):
+                        n, remote_mtime = client.upload_file_with_meta(local_file, remote_file)
+                    else:
+                        n, remote_mtime = client.upload_file(local_file, remote_file), None
                     st = local_file.stat()
                     lm = int(st.st_mtime * 1000)
-                    db.upsert_state(pid, act.rel_path, st.st_size, lm, st.st_size, lm)
+                    db.upsert_state(pid, act.rel_path, st.st_size, lm, st.st_size, remote_mtime or lm)
                     db.log_transfer(pid, "conflict_upload", act.rel_path, n)
                     with sum_lock:
                         summary.uploaded += 1

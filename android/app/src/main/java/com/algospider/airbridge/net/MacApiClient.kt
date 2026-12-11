@@ -85,12 +85,14 @@ object MacApiClient {
         }
         val destDir = File(BridgeConfig.getRootDir(), "AirBridgeDrop")
         destDir.mkdirs()
-        val destFile = File(destDir, entry.name)
+        val safeName = entry.name.replace('/', '_').ifBlank { "file" }
+        val destFile = File(destDir, safeName)
+        val tmpFile = File(destDir, ".airbridge_tmp_${java.util.UUID.randomUUID()}")
         try {
             if (conn.responseCode >= 300) throw RuntimeException("HTTP ${conn.responseCode}")
             var total = 0L
             conn.inputStream.use { ins ->
-                FileOutputStream(destFile).use { fos ->
+                FileOutputStream(tmpFile).use { fos ->
                     val buf = ByteArray(128 * 1024)
                     while (true) {
                         val n = ins.read(buf)
@@ -100,11 +102,21 @@ object MacApiClient {
                     }
                 }
             }
+            if (destFile.exists()) destFile.delete()
+            if (!tmpFile.renameTo(destFile)) {
+                tmpFile.copyTo(destFile, overwrite = true)
+                tmpFile.delete()
+            }
+            val hdrMtime = conn.getHeaderField("X-Mtime-Ms")?.toLongOrNull() ?: entry.mtimeMs
+            if (hdrMtime > 0L) destFile.setLastModified(hdrMtime)
             if (!BridgeConfig.isDropHiddenFromGallery(context)) {
                 MediaScannerConnection.scanFile(context, arrayOf(destFile.absolutePath), null, null)
             }
-            AirBridgeApp.recordTransfer("Mac:${entry.name}", "DOWN", total)
+            AirBridgeApp.recordTransfer("Mac:$safeName", "DOWN", total)
             return destFile
+        } catch (t: Throwable) {
+            tmpFile.delete()
+            throw t
         } finally {
             conn.disconnect()
         }

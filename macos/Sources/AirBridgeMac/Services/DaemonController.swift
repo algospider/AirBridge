@@ -9,6 +9,8 @@ final class BridgeViewModel: ObservableObject {
     @Published var macPath: String = ""
     @Published var phoneEntries: [FileEntryDTO] = []
     @Published var macEntries: [FileEntryDTO] = []
+    @Published var phoneError: String?
+    @Published var macError: String?
     @Published var busyMessage: String?
     @Published var selectedTab: AirTab = .overview
     @Published var sortBy: String = "name"
@@ -27,6 +29,10 @@ final class BridgeViewModel: ObservableObject {
     private var isShuttingDown = false
 
     private func cliExecutablePath() -> String {
+        if let bundled = Bundle.main.resourceURL?.appendingPathComponent("bin/airbridge").path,
+           FileManager.default.isExecutableFile(atPath: bundled) {
+            return bundled
+        }
         let symlink = "\(NSHomeDirectory())/.local/bin/airbridge"
         if FileManager.default.isExecutableFile(atPath: symlink) { return symlink }
         return "\(NSHomeDirectory())/AirBridge/bin/airbridge"
@@ -107,18 +113,21 @@ final class BridgeViewModel: ObservableObject {
     }
 
     func connectPhone(host: String) {
-        connectFeedback = "Probing \(host)..."
+        connectFeedback = host.isEmpty ? "Discovering phone on Wi-Fi..." : "Probing \(host)..."
         postJson(path: "api/connect", body: ["host": host]) { [weak self] data in
             guard let self else { return }
             if let data,
-               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-               obj["ok"] as? Bool == true {
-                self.connectFeedback = "Connected"
-                self.showConnectSheet = false
-                self.refresh()
-                self.loadDualFiles()
+               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                if obj["ok"] as? Bool == true {
+                    self.connectFeedback = "Connected"
+                    self.showConnectSheet = false
+                    self.refresh()
+                    self.loadDualFiles()
+                } else {
+                    self.connectFeedback = (obj["error"] as? String) ?? "Phone unreachable"
+                }
             } else {
-                self.connectFeedback = "Phone unreachable at \(host)"
+                self.connectFeedback = "Daemon unavailable"
             }
         }
     }
@@ -148,7 +157,7 @@ final class BridgeViewModel: ObservableObject {
         case "mtime": sortBy = "size"
         default: sortBy = "name"
         }
-        loadMacDir(macPath)
+        loadDualFiles()
     }
 
     var sortLabel: String {
@@ -162,10 +171,24 @@ final class BridgeViewModel: ObservableObject {
     func loadPhoneDir(_ rel: String) {
         phonePath = rel
         var comps = URLComponents(url: baseURL.appendingPathComponent("api/phone/ls"), resolvingAgainstBaseURL: false)!
-        comps.queryItems = [URLQueryItem(name: "path", value: rel)]
-        session.dataTask(with: comps.url!) { [weak self] data, _, _ in
-            guard let data, let decoded = try? JSONDecoder().decode(DirListResponseDTO.self, from: data) else { return }
-            Task { @MainActor in self?.phoneEntries = decoded.entries }
+        comps.queryItems = [
+            URLQueryItem(name: "path", value: rel),
+            URLQueryItem(name: "sort", value: sortBy)
+        ]
+        session.dataTask(with: comps.url!) { [weak self] data, _, err in
+            guard let self else { return }
+            if let data, let decoded = try? JSONDecoder().decode(DirListResponseDTO.self, from: data) {
+                Task { @MainActor in
+                    self.phoneError = nil
+                    self.phoneEntries = decoded.entries
+                }
+            } else {
+                let msg = Self.extractError(from: data) ?? err?.localizedDescription ?? "Phone unreachable"
+                Task { @MainActor in
+                    self.phoneEntries = []
+                    self.phoneError = msg
+                }
+            }
         }.resume()
     }
 
@@ -176,9 +199,20 @@ final class BridgeViewModel: ObservableObject {
             URLQueryItem(name: "path", value: rel),
             URLQueryItem(name: "sort", value: sortBy)
         ]
-        session.dataTask(with: comps.url!) { [weak self] data, _, _ in
-            guard let data, let decoded = try? JSONDecoder().decode(DirListResponseDTO.self, from: data) else { return }
-            Task { @MainActor in self?.macEntries = decoded.entries }
+        session.dataTask(with: comps.url!) { [weak self] data, _, err in
+            guard let self else { return }
+            if let data, let decoded = try? JSONDecoder().decode(DirListResponseDTO.self, from: data) {
+                Task { @MainActor in
+                    self.macError = nil
+                    self.macEntries = decoded.entries
+                }
+            } else {
+                let msg = Self.extractError(from: data) ?? err?.localizedDescription ?? "Mac directory error"
+                Task { @MainActor in
+                    self.macEntries = []
+                    self.macError = msg
+                }
+            }
         }.resume()
     }
 
@@ -186,21 +220,40 @@ final class BridgeViewModel: ObservableObject {
         guard !entry.isDir else { return }
         let destDir = macPath.isEmpty ? "\(NSHomeDirectory())/Downloads" : "\(NSHomeDirectory())/\(macPath)"
         busyMessage = "Copying \(entry.name)..."
-        postJson(path: "api/phone/pull", body: ["remotePath": entry.path, "localDest": "\(destDir)/\(entry.name)"]) { [weak self] _ in
-            self?.busyMessage = nil
-            self?.loadDualFiles()
-            self?.refresh()
+        postJson(path: "api/phone/pull", body: ["remotePath": entry.path, "localDest": "\(destDir)/\(entry.name)"]) { [weak self] data in
+            self?.finishTransfer(data: data)
         }
     }
 
     func pushToPhone(_ entry: FileEntryDTO) {
         guard !entry.isDir else { return }
         busyMessage = "Sending \(entry.name)..."
-        postJson(path: "api/phone/push", body: ["localPath": "\(NSHomeDirectory())/\(entry.path)", "remoteDir": phonePath]) { [weak self] _ in
-            self?.busyMessage = nil
-            self?.loadDualFiles()
-            self?.refresh()
+        postJson(path: "api/phone/push", body: ["localPath": "\(NSHomeDirectory())/\(entry.path)", "remoteDir": phonePath]) { [weak self] data in
+            self?.finishTransfer(data: data)
         }
+    }
+
+    private func finishTransfer(data: Data?) {
+        if let err = Self.extractError(from: data) {
+            busyMessage = "Failed: \(err)"
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) { [weak self] in
+                if self?.busyMessage?.hasPrefix("Failed:") == true { self?.busyMessage = nil }
+            }
+        } else {
+            busyMessage = nil
+        }
+        loadDualFiles()
+        refresh()
+    }
+
+    nonisolated private static func extractError(from data: Data?) -> String? {
+        guard let data,
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let err = obj["error"] as? String,
+              !err.isEmpty else {
+            return nil
+        }
+        return err
     }
 
     func openFinderPhone() {
