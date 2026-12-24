@@ -1,6 +1,10 @@
 <resources>
     <string name="app_name">AirBridge</string>
     <string name="tile_label">AirBridge</string>
+    <string name="tile_clip_label">Sync Clip to Mac</string>
+    <string name="share_to_mac_label">AirBridge to Mac</string>
+    <string name="ime_label">AirBridge Clipboard Bridge</string>
+    <string name="notification_listener_label">AirBridge Continuity Notifications</string>
     <string name="widget_name">AirBridge Glance</string>
     <string name="widget_desc">Live wireless Mac sync, Wi-Fi bridge status, and storage readout.</string>
     <string name="shortcut_mac_drive_short">Mac Drive</string>

@@ -40,6 +40,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.algospider.airbridge.config.BridgeState
+import com.algospider.airbridge.continuity.ContinuityPermissionStatus
 import com.algospider.airbridge.ui.components.FlatRuleRow
 import com.algospider.airbridge.ui.components.GlassActionPill
 import com.algospider.airbridge.ui.components.GlassHairline
@@ -52,6 +53,7 @@ import com.algospider.airbridge.ui.theme.frostedGlass
 @Composable
 fun BridgeScreen(
     state: BridgeState,
+    permissions: ContinuityPermissionStatus,
     showToken: Boolean,
     showPairPanel: Boolean,
     manualHost: String,
@@ -65,7 +67,11 @@ fun BridgeScreen(
     onManualHostChange: (String) -> Unit,
     onConnectManual: () -> Unit,
     onOpenSystemFiles: () -> Unit,
-    onToggleAutoStart: (Boolean) -> Unit
+    onToggleAutoStart: (Boolean) -> Unit,
+    onRequestNotificationAccess: () -> Unit,
+    onRequestRuntimeContinuityPerms: () -> Unit,
+    onRequestDndPolicyAccess: () -> Unit,
+    onOpenImeSettings: () -> Unit
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -115,7 +121,7 @@ fun BridgeScreen(
                                     fontWeight = FontWeight.Medium
                                 )
                                 Text(
-                                    text = if (state.running) "Live Finder drive & System Files ready" else "Zero battery or network activity",
+                                    text = if (state.running) "Storage, Clipboard, Messages & Calls ready" else "Zero battery or network activity",
                                     color = AirGlassTokens.TextSecondary,
                                     fontSize = 12.sp
                                 )
@@ -302,11 +308,27 @@ fun BridgeScreen(
         }
 
         item {
+            SectionTitle("Continuity permissions")
+            PermissionStatusRow("Notification mirroring & media", permissions.notificationAccess, onRequestNotificationAccess)
+            GlassHairline(Modifier.padding(horizontal = 20.dp))
+            PermissionStatusRow(
+                "SMS, Contacts, Calls, Camera & Mic",
+                permissions.smsAccess && permissions.contactsAccess && permissions.phoneAndCallsAccess && permissions.cameraAccess && permissions.micAccess,
+                onRequestRuntimeContinuityPerms
+            )
+            GlassHairline(Modifier.padding(horizontal = 20.dp))
+            PermissionStatusRow("Focus / Do Not Disturb control", permissions.dndPolicyAccess, onRequestDndPolicyAccess)
+            GlassHairline(Modifier.padding(horizontal = 20.dp))
+            PermissionStatusRow("Clipboard Bridge Keyboard (optional)", permissions.clipboardImeEnabled, onOpenImeSettings)
+            HorizontalDivider(thickness = 0.75.dp, color = AirGlassTokens.Hairline)
+        }
+
+        item {
             SectionTitle("Sync & access")
             FlatRuleRow("/AirBridgeDrop", "~/PhoneSync/Drop", "2-way")
             FlatRuleRow("/College", "~/PhoneSync/College", "2-way")
             FlatRuleRow("/Documents", "~/PhoneSync/Documents", "2-way")
-            FlatRuleRow("/Pictures/Screenshots", "~/PhoneSync/Screenshots", "Phone -> Mac")
+            FlatRuleRow("/Pictures/Screenshots", "~/PhoneSync/Screenshots", "Phone → Mac")
             FlatRuleRow(
                 "Android Files App",
                 if (state.skipNomedia) "On-demand · .nomedia excluded" else "On-demand · Mac",
@@ -332,5 +354,25 @@ fun BridgeScreen(
                 GlassHairline(Modifier.padding(horizontal = 20.dp))
             }
         }
+    }
+}
+
+@Composable
+private fun PermissionStatusRow(label: String, granted: Boolean, onAction: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onAction)
+            .padding(horizontal = 20.dp, vertical = 14.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(label, color = AirGlassTokens.TextPrimary, fontSize = 13.sp, modifier = Modifier.weight(1f).padding(end = 10.dp))
+        Text(
+            text = if (granted) "Ready" else "Enable",
+            color = if (granted) AirGlassTokens.Live else AirGlassTokens.Accent,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold
+        )
     }
 }

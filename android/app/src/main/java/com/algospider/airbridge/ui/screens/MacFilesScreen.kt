@@ -83,12 +83,12 @@ fun MacFilesScreen(
                 if (macPath.isNotEmpty()) {
                     Box(
                         modifier = Modifier
-                            .size(32.dp)
-                            .frostedGlass(CircleShape, fill = AirGlassTokens.GlassFillSubtle, topGlowRadiusDp = 16.dp)
+                            .size(38.dp)
+                            .frostedGlass(CircleShape, fill = AirGlassTokens.GlassFillSubtle, topGlowRadiusDp = 19.dp)
                             .clickable { onNavigate(macPath.substringBeforeLast('/', "")) },
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Up", tint = AirGlassTokens.TextPrimary, modifier = Modifier.size(16.dp))
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Up", tint = AirGlassTokens.TextPrimary, modifier = Modifier.size(17.dp))
                     }
                 } else {
                     Icon(Icons.Rounded.LaptopMac, contentDescription = null, tint = AirGlassTokens.Accent, modifier = Modifier.size(18.dp))
@@ -116,12 +116,12 @@ fun MacFilesScreen(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     modifier = Modifier
-                        .size(34.dp)
-                        .frostedGlass(CircleShape, fill = AirGlassTokens.GlassFillSubtle, topGlowRadiusDp = 17.dp)
+                        .size(40.dp)
+                        .frostedGlass(CircleShape, fill = AirGlassTokens.GlassFillSubtle, topGlowRadiusDp = 20.dp)
                         .clickable(onClick = onCycleSort),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(Icons.AutoMirrored.Rounded.Sort, contentDescription = "Sort", tint = AirGlassTokens.TextSecondary, modifier = Modifier.size(16.dp))
+                    Icon(Icons.AutoMirrored.Rounded.Sort, contentDescription = "Sort", tint = AirGlassTokens.TextSecondary, modifier = Modifier.size(17.dp))
                 }
                 GlassActionPill(
                     label = "Upload",
@@ -227,12 +227,12 @@ fun MacFilesScreen(
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             Box(
                                 modifier = Modifier
-                                    .size(30.dp)
-                                    .frostedGlass(CircleShape, fill = AirGlassTokens.GlassFillSubtle, topGlowRadiusDp = 15.dp)
+                                    .size(38.dp)
+                                    .frostedGlass(CircleShape, fill = AirGlassTokens.GlassFillSubtle, topGlowRadiusDp = 19.dp)
                                     .clickable(onClick = onPinMacDrive),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Icon(Icons.AutoMirrored.Rounded.AddToHomeScreen, contentDescription = "Pin Mac Drive to Home", tint = AirGlassTokens.TextSecondary, modifier = Modifier.size(15.dp))
+                                Icon(Icons.AutoMirrored.Rounded.AddToHomeScreen, contentDescription = "Pin Mac Drive to Home", tint = AirGlassTokens.TextSecondary, modifier = Modifier.size(16.dp))
                             }
                             Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = AirGlassTokens.Accent, modifier = Modifier.size(16.dp))
                         }

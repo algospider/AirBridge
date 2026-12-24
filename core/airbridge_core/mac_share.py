@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from .config import (
+    DEFAULT_MAC_MEDIA_PORT,
     DEFAULT_MAC_SHARE_PORT,
     DEFAULT_MAC_SHARE_ROOT,
     SENSITIVE_MAC_EXTS,
@@ -25,6 +26,7 @@ from .config import (
     SENSITIVE_MAC_TOP_DIRS,
     is_ignored_name,
 )
+from .continuity import MAX_CONTINUITY_BODY_BYTES, ContinuityHub, get_mac_live_telemetry
 
 
 def is_sensitive_mac_path(rel_parts: Tuple[str, ...]) -> bool:
@@ -54,7 +56,7 @@ def resolve_safe_mac_path(share_root: Path, rel_path: str) -> Optional[Path]:
     return target
 
 
-def get_mac_storage_info(share_root: Path) -> Dict[str, Any]:
+def get_mac_storage_info(share_root: Path, media_port: int = DEFAULT_MAC_MEDIA_PORT) -> Dict[str, Any]:
     usage = shutil.disk_usage(str(share_root))
     host_label = socket.gethostname().removesuffix(".local") or "Mac"
     shortcuts = []
@@ -62,14 +64,17 @@ def get_mac_storage_info(share_root: Path) -> Dict[str, Any]:
         p = share_root / name
         if p.exists() and p.is_dir():
             shortcuts.append({"name": name, "path": name})
+    telemetry = get_mac_live_telemetry()
     return {
         "name": host_label,
         "platform": f"macOS {platform.mac_ver()[0]}",
         "shareRoot": str(share_root),
+        "mediaPort": media_port,
         "totalBytes": usage.total,
         "usedBytes": usage.used,
         "freeBytes": usage.free,
         "shortcuts": shortcuts,
+        **telemetry,
     }
 
 
@@ -185,9 +190,15 @@ def search_mac_entries(share_root: Path, query: str, limit: int = 80) -> List[Di
 
 
 class MacShareServer:
-    def __init__(self, get_cfg: Callable[[], Dict[str, Any]], is_paused: Callable[[], bool]):
+    def __init__(
+        self,
+        get_cfg: Callable[[], Dict[str, Any]],
+        is_paused: Callable[[], bool],
+        continuity_hub: Optional[ContinuityHub] = None,
+    ):
         self.get_cfg = get_cfg
         self.is_paused = is_paused
+        self.continuity_hub = continuity_hub
         self._server: Optional[http.server.ThreadingHTTPServer] = None
         self._thread: Optional[threading.Thread] = None
 
@@ -198,6 +209,7 @@ class MacShareServer:
         port = int(cfg.get("mac_share_port", DEFAULT_MAC_SHARE_PORT))
         get_cfg_fn = self.get_cfg
         is_paused_fn = self.is_paused
+        hub = self.continuity_hub
 
         class MacShareHandler(http.server.BaseHTTPRequestHandler):
             protocol_version = "HTTP/1.1"
@@ -338,7 +350,8 @@ class MacShareServer:
                 rel = qs.get("path", [""])[0]
 
                 if parsed.path == "/api/v1/mac/info":
-                    self._send_json(200, get_mac_storage_info(share_root))
+                    media_port = int(cfg_now.get("mac_media_port", DEFAULT_MAC_MEDIA_PORT))
+                    self._send_json(200, get_mac_storage_info(share_root, media_port=media_port))
                     return
                 if parsed.path == "/api/v1/mac/stat":
                     info = stat_mac_entry(share_root, rel)
@@ -370,6 +383,18 @@ class MacShareServer:
                         self._send_json(404, {"error": "File not found"})
                         return
                     self._serve_file_common(target, head_only=False)
+                    return
+                if parsed.path == "/api/v1/continuity/clipboard":
+                    if hub is None:
+                        self._send_json(200, {"clipboard": None})
+                        return
+                    self._send_json(200, {"clipboard": hub.snapshot().get("clipboard")})
+                    return
+                if parsed.path == "/api/v1/continuity/note":
+                    if hub is None:
+                        self._send_json(200, {"note": {"origin": "mac", "text": "", "tsMs": 0}})
+                        return
+                    self._send_json(200, {"note": hub.snapshot().get("sharedNote")})
                     return
 
                 self._send_json(404, {"error": "Not found"})
@@ -471,6 +496,99 @@ class MacShareServer:
                     src.rename(dst)
                     self._send_json(200, {"ok": True, "path": new_rel, "name": new_name})
                     return
+                if parsed.path == "/api/v1/continuity/event":
+                    if hub is None:
+                        self._send_json(503, {"error": "Continuity hub unavailable"})
+                        return
+                    length = int(self.headers.get("Content-Length", "0") or "0")
+                    if length > MAX_CONTINUITY_BODY_BYTES:
+                        self._send_json(413, {"error": "Payload too large"})
+                        return
+                    raw = self.rfile.read(length) if length > 0 else b"{}"
+                    try:
+                        body = json.loads(raw.decode("utf-8"))
+                    except Exception:
+                        self._send_json(400, {"error": "Invalid JSON"})
+                        return
+                    ev_type = str(body.get("type") or "").strip()
+                    payload = body.get("payload") if isinstance(body.get("payload"), dict) else {}
+                    cont_cfg = cfg_now.get("continuity") or {}
+                    try:
+                        if ev_type == "clipboard":
+                            if not cont_cfg.get("clipboard_sync", True):
+                                self._send_json(200, {"ok": True, "ignored": "disabled"})
+                                return
+                            item, _ = hub.ingest_clipboard(
+                                origin=str(payload.get("origin") or "phone"),
+                                kind=str(payload.get("kind") or "text"),
+                                text=str(payload.get("text") or ""),
+                                image_base64=str(payload.get("imageBase64") or ""),
+                                mime=str(payload.get("mime") or "text/plain"),
+                                ts_ms=payload.get("tsMs"),
+                            )
+                            self._send_json(200, {"ok": True, "hash": item.get("hash", "")})
+                            return
+                        if ev_type == "notification":
+                            if not cont_cfg.get("notification_sync", True):
+                                self._send_json(200, {"ok": True, "ignored": "disabled"})
+                                return
+                            accepted = hub.ingest_notification(payload)
+                            self._send_json(200, {"ok": True, "accepted": accepted})
+                            return
+                        if ev_type == "notification_snapshot":
+                            items = payload.get("items") if isinstance(payload.get("items"), list) else []
+                            if cont_cfg.get("notification_sync", True):
+                                hub.sync_notification_snapshot(items)
+                            self._send_json(200, {"ok": True})
+                            return
+                        if ev_type == "notification_dismissed":
+                            hub.dismiss_notification(str(payload.get("key") or ""))
+                            self._send_json(200, {"ok": True})
+                            return
+                        if ev_type == "call_state":
+                            if cont_cfg.get("call_sync", True):
+                                hub.update_call_state(payload)
+                            self._send_json(200, {"ok": True})
+                            return
+                        if ev_type == "sms_received":
+                            if cont_cfg.get("sms_sync", True):
+                                hub.ingest_sms_event(payload)
+                            self._send_json(200, {"ok": True})
+                            return
+                        if ev_type == "media_state":
+                            if cont_cfg.get("media_sync", True):
+                                hub.update_media_state(payload)
+                            self._send_json(200, {"ok": True})
+                            return
+                        if ev_type == "handoff":
+                            saved_h = hub.ingest_handoff(payload)
+                            self._send_json(200, {"ok": True, "handoff": saved_h})
+                            return
+                        if ev_type == "camera_capture":
+                            res = hub.ingest_camera_result(payload)
+                            self._send_json(200, {"ok": True, "localPath": res["localPath"], "bytes": res["bytes"]})
+                            return
+                        if ev_type == "ping_mac":
+                            hub.ingest_ping_mac(payload)
+                            self._send_json(200, {"ok": True})
+                            return
+                        if ev_type == "telemetry":
+                            hub.update_phone_telemetry(payload)
+                            self._send_json(200, {"ok": True})
+                            return
+                        if ev_type == "note":
+                            saved_note = hub.update_note(
+                                origin=str(payload.get("origin") or "phone"),
+                                text=str(payload.get("text") or ""),
+                                ts_ms=payload.get("tsMs"),
+                            )
+                            self._send_json(200, {"ok": True, "note": saved_note})
+                            return
+                        self._send_json(400, {"error": f"Unknown continuity event: {ev_type}"})
+                        return
+                    except ValueError as exc:
+                        self._send_json(400, {"error": str(exc)})
+                        return
                 self._send_json(404, {"error": "Not found"})
 
             def do_DELETE(self) -> None:
@@ -482,10 +600,6 @@ class MacShareServer:
                     self._send_json(401, {"error": "Unauthorized"})
                     return
                 parsed = urllib.parse.urlparse(self.path)
-                if parsed.path == "/api/v1/mac/search":
-                    q_term = qs.get("q", [""])[0]
-                    self._send_json(200, {"query": q_term, "entries": search_mac_entries(share_root, q_term)})
-                    return
                 if parsed.path == "/api/v1/mac/file":
                     qs = urllib.parse.parse_qs(parsed.query)
                     rel = qs.get("path", [""])[0]
@@ -504,6 +618,8 @@ class MacShareServer:
 
         class ReusableMacShareServer(http.server.ThreadingHTTPServer):
             allow_reuse_address = True
+            daemon_threads = True
+            block_on_close = False
 
             def handle_error(self, request, client_address) -> None:
                 exc = sys.exc_info()[1]
@@ -516,7 +632,11 @@ class MacShareServer:
         self._thread.start()
 
     def stop(self) -> None:
-        if self._server:
-            self._server.shutdown()
-            self._server.server_close()
-            self._server = None
+        srv = self._server
+        self._server = None
+        if srv:
+            try:
+                srv.shutdown()
+                srv.server_close()
+            except Exception:
+                pass

@@ -16,8 +16,8 @@ chmod +x "$REPO_DIR/bin/airbridge" "$CLI_BIN" "$REPO_DIR/scripts/build-macos-app
 "$REPO_DIR/scripts/build-macos-app.sh" "$APP_BUNDLE"
 "$REPO_DIR/scripts/build-macos-dmg.sh" "$APP_BUNDLE" "$REPO_DIR/dist/AirBridge-macOS-v${VERSION_NAME}.dmg" "AirBridge v${VERSION_NAME}"
 
-echo "==> 3. Running Android unit tests and building APK..."
+echo "==> 3. Running Android unit tests and building APKs..."
 cd "$REPO_DIR/android"
-./gradlew test assembleDebug --offline
+./gradlew test assembleDebug assembleRelease --offline
 
 echo "Build complete: $APP_BUNDLE (v${VERSION_NAME}), $REPO_DIR/dist/AirBridge-macOS-v${VERSION_NAME}.dmg, and APK"

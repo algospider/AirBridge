@@ -2,6 +2,29 @@
 
 All notable changes to **AirBridge** follow [Semantic Versioning](https://semver.org/).
 
+## [3.1.0] - 2026-12-24
+
+### Added
+- **Extended Mac Display (`CGVirtualDisplay`) & Mac System Audio**: Extend your Mac onto the Galaxy S25 as a wireless 2nd display (`1600×900` HiDPI) alongside Mirror mode, complete with pinch/button zoom, quick-scroll controls, Mac remote keys (`Mute`, `Vol -`, `Vol +`, `Play/Pause`, `Lock`), and live Mac system audio playback.
+- **External Webcam & Virtual Mic Automation**: Added OBS Virtual Camera scene automation (`AirBridge-S25-Cam.json` + System Extension status), `BlackHole 2ch` virtual mic bus detection/routing, and `1x–3x` S25 camera digital zoom + Flash/Torch controls.
+- **Shared Scratchpad Notes, Recent S25 Photos & Battery Alerts**: Sync live notes between Mac and S25, browse newest DCIM/Pictures thumbnails from Mac with 1-click Copy/Save, and surface low/full (`<=15%` / `>=100%`) S25 battery alerts.
+
+### Improved
+- **Stop & Quit Lifecycle Reliability**: Instant SSE stream unblocking on shutdown, `SIGTERM -> SIGKILL` cleanup across lingering daemon/port listeners, `scrcpy` child teardown, full `MacMediaHostServer` session/socket teardown, bounded remote phone stop timeouts, Android active-socket closing, and cross-activity task cleanup.
+- **macOS & Android UI Polish**: Added `Live` / `Stopped` status indicators, active streaming highlights (`S25 Cam`, `S25 Mic`, `Mac Mic`, `Flash`), split Mac volume controls (`Vol -` / `Vol +`), `40dp`+ Android touch targets, SwiftUI header truncation/layout stability, unified `ObsGlass` dividers, and complete VoiceOver/TalkBack accessibility labels.
+- **Stale Finder Mount Auto-Recovery**: Detects broken `~/Phone` WebDAV vnodes (`os.listdir` probe) and unmounts/remounts automatically.
+
+## [3.0.0] - 2026-12-24
+
+### Added
+- **Full Apple-Style Continuity Suite (macOS ↔ Galaxy S25)**:
+  - **Universal Clipboard**: Bidirectional real-time text & image clipboard sync with SHA-256 origin deduplication, SQLite history, Mac `NSPasteboard` watcher, S25 focus auto-sync, Quick Settings Tile (`Sync Clip to Mac`), Share Sheet, and optional `AirBridge Clipboard Bridge` keyboard IME.
+  - **Live Notification Mirroring & Inline Reply**: Android `NotificationListenerService` mirrors phone alerts with app icons and `RemoteInput` actions to macOS `UNUserNotificationCenter` and the Continuity Hub with bidirectional dismissal and per-app muting.
+  - **SMS Messages, Calls & Contacts**: Read/search S25 SMS threads, send/reply to texts from Mac, view call logs and contacts, dial/answer/end calls (`TelecomManager`), and decline incoming calls with a custom SMS.
+  - **Bidirectional Display & Control**: Launch `scrcpy` wireless S25 mirroring + touch/keyboard control from Mac, or open Mac's live `ScreenCaptureKit` desktop stream on S25 (`MacRemoteDisplayActivity`) with direct touch, trackpad mode, and `CGEvent` keyboard/shortcut control.
+  - **Cross-Device Camera & Microphone**: Stream S25 Camera2 live to Mac (with flip/torch/snapshot + local `http://127.0.0.1:8789/phone-cam.mjpg` OBS/virtual-camera feed), stream Mac Camera to S25 (`MacCameraActivity`), route S25 48 kHz mic audio to Mac output/virtual buses + WAV recorder, and listen to Mac's live mic on S25.
+  - **Handoff, AirDrop, Media Remote & Find My**: Bidirectional URL/browser-tab handoff, drag-and-drop AirDrop, Android Share Sheet (`AirBridge to Mac`), live Now Playing track/album art/transport controls, Find My S25 silent-bypass alarm + Ping Mac, and Menu Bar popover companion.
+
 ## [2.4.1] - 2026-12-12
 
 ### Improved

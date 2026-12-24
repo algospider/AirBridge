@@ -33,8 +33,9 @@ SWIFT_SRCS=(
   "$REPO_DIR/macos/Sources/AirBridgeMac/App/main.swift"
 )
 
-swiftc -O -target arm64-apple-macos14.0 "${SWIFT_SRCS[@]}" -o "$TMP_BIN/AirBridgeApp-arm64" -framework AppKit -framework SwiftUI -framework Foundation
-swiftc -O -target x86_64-apple-macos14.0 "${SWIFT_SRCS[@]}" -o "$TMP_BIN/AirBridgeApp-x86_64" -framework AppKit -framework SwiftUI -framework Foundation
+FRAMEWORKS="-framework AppKit -framework SwiftUI -framework Foundation -framework UserNotifications -framework CryptoKit -framework ScreenCaptureKit -framework AVFoundation -framework CoreMedia -framework CoreVideo -framework CoreImage -framework CoreAudio -framework AudioToolbox -framework ApplicationServices"
+swiftc -O -target arm64-apple-macos14.0 "${SWIFT_SRCS[@]}" -o "$TMP_BIN/AirBridgeApp-arm64" $FRAMEWORKS
+swiftc -O -target x86_64-apple-macos14.0 "${SWIFT_SRCS[@]}" -o "$TMP_BIN/AirBridgeApp-x86_64" $FRAMEWORKS
 lipo -create "$TMP_BIN/AirBridgeApp-arm64" "$TMP_BIN/AirBridgeApp-x86_64" -output "$APP_BUNDLE/Contents/MacOS/AirBridgeApp"
 
 codesign --force --deep --sign - "$APP_BUNDLE"

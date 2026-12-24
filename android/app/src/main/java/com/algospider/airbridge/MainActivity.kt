@@ -1,10 +1,8 @@
 package com.algospider.airbridge
 
 import android.Manifest
-import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.pm.ShortcutInfo
 import android.content.pm.ShortcutManager
@@ -24,6 +22,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.core.content.ContextCompat
 import com.algospider.airbridge.config.BridgeConfig
+import com.algospider.airbridge.continuity.ContinuityHub
 import com.algospider.airbridge.saf.MacDocumentsProvider
 import com.algospider.airbridge.ui.AirBridgeDashboard
 import com.algospider.airbridge.ui.theme.AirGlassTokens
@@ -37,16 +36,16 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.RequestPermission()
     ) { }
 
+    private val continuityPermsLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) {
+        ContinuityHub.refreshPermissions(this)
+    }
+
     private val docPickerLauncher = registerForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) onUploadUriReady?.invoke(uri)
-    }
-
-    private val finishReceiver = object : BroadcastReceiver() {
-        override fun onReceive(context: Context?, intent: Intent?) {
-            finishAndRemoveTask()
-        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -62,10 +61,6 @@ class MainActivity : ComponentActivity() {
             ) {
                 notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
             }
-            registerReceiver(finishReceiver, IntentFilter(BridgeService.ACTION_FINISH_ACTIVITY), RECEIVER_NOT_EXPORTED)
-        } else {
-            @Suppress("DEPRECATION")
-            registerReceiver(finishReceiver, IntentFilter(BridgeService.ACTION_FINISH_ACTIVITY))
         }
 
         refreshAndMaybeStart(forceAutoConnect = true)
@@ -91,11 +86,16 @@ class MainActivity : ComponentActivity() {
                     onGrantStorage = { openStoragePermission() },
                     onToggleServer = { shouldRun ->
                         pausedInSession = !shouldRun
-                        if (shouldRun) BridgeService.start(this) else BridgeService.stop(this)
+                        if (shouldRun) {
+                            BridgeService.start(this)
+                        } else {
+                            BridgeService.stop(this)
+                            Toast.makeText(this, "AirBridge service stopped (0% battery)", Toast.LENGTH_SHORT).show()
+                        }
                     },
                     onStopAndQuit = {
+                        pausedInSession = true
                         BridgeService.stopAndQuit(this)
-                        finishAndRemoveTask()
                     },
                     onToggleAutoStart = { enabled ->
                         BridgeConfig.setAutoStart(this, enabled)
@@ -115,18 +115,44 @@ class MainActivity : ComponentActivity() {
                     onPickFileForMacUpload = { callback ->
                         onUploadUriReady = callback
                         docPickerLauncher.launch(arrayOf("*/*"))
+                    },
+                    onRequestNotificationAccess = {
+                        try {
+                            startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                        } catch (_: Throwable) {
+                        }
+                    },
+                    onRequestRuntimeContinuityPerms = {
+                        continuityPermsLauncher.launch(
+                            arrayOf(
+                                Manifest.permission.READ_SMS,
+                                Manifest.permission.SEND_SMS,
+                                Manifest.permission.RECEIVE_SMS,
+                                Manifest.permission.READ_CONTACTS,
+                                Manifest.permission.READ_PHONE_STATE,
+                                Manifest.permission.READ_CALL_LOG,
+                                Manifest.permission.CALL_PHONE,
+                                Manifest.permission.ANSWER_PHONE_CALLS,
+                                Manifest.permission.CAMERA,
+                                Manifest.permission.RECORD_AUDIO
+                            )
+                        )
+                    },
+                    onRequestDndPolicyAccess = {
+                        try {
+                            startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
+                        } catch (_: Throwable) {
+                        }
+                    },
+                    onOpenImeSettings = {
+                        try {
+                            startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS))
+                        } catch (_: Throwable) {
+                        }
                     }
                 )
             }
         }
-    }
-
-    override fun onDestroy() {
-        try {
-            unregisterReceiver(finishReceiver)
-        } catch (_: Throwable) {
-        }
-        super.onDestroy()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -141,7 +167,16 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        ContinuityHub.refreshPermissions(this)
         refreshAndMaybeStart(forceAutoConnect = false)
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            ContinuityHub.refreshPermissions(this)
+            ContinuityHub.readAndPushCurrentClipboard(this, force = false)
+        }
     }
 
     private fun refreshAndMaybeStart(forceAutoConnect: Boolean = false) {

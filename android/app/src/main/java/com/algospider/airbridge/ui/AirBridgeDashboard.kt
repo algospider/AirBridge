@@ -24,14 +24,18 @@ import com.algospider.airbridge.AirBridgeApp
 import com.algospider.airbridge.config.BridgeConfig
 import com.algospider.airbridge.config.MacEntry
 import com.algospider.airbridge.config.MacOverview
+import com.algospider.airbridge.continuity.ContinuityCameraActivity
+import com.algospider.airbridge.continuity.ContinuityHub
 import com.algospider.airbridge.net.MacApiClient
 import com.algospider.airbridge.saf.MacDocumentsProvider
 import com.algospider.airbridge.ui.components.GlassHeader
 import com.algospider.airbridge.ui.components.GlassTabBar
 import com.algospider.airbridge.ui.screens.BackupScreen
 import com.algospider.airbridge.ui.screens.BridgeScreen
+import com.algospider.airbridge.ui.screens.ContinuityScreen
 import com.algospider.airbridge.ui.screens.MacFilesScreen
 import com.algospider.airbridge.ui.theme.AtmosphericGlassBackdrop
+import android.content.Intent
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -48,9 +52,14 @@ fun AirBridgeDashboard(
     onOpenSystemFiles: () -> Unit,
     onPinMacDrive: () -> Unit,
     onRefreshStats: () -> Unit,
-    onPickFileForMacUpload: ((Uri) -> Unit) -> Unit
+    onPickFileForMacUpload: ((Uri) -> Unit) -> Unit,
+    onRequestNotificationAccess: () -> Unit,
+    onRequestRuntimeContinuityPerms: () -> Unit,
+    onRequestDndPolicyAccess: () -> Unit,
+    onOpenImeSettings: () -> Unit
 ) {
     val state by AirBridgeApp.state.collectAsState()
+    val continuity by ContinuityHub.state.collectAsState()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
@@ -104,7 +113,7 @@ fun AirBridgeDashboard(
                 MacDocumentsProvider.notifyRootsChanged(context)
                 pairingMsg = "Connected to ${probe.name} (${probe.host})"
                 showPairPanel = false
-                if (selectedTab == 1) loadMacDirectory(macPath)
+                if (selectedTab == 2) loadMacDirectory(macPath)
             } else {
                 pairingMsg = "No reachable Mac AirBridge or token mismatch at $hostInput:8788"
             }
@@ -112,8 +121,11 @@ fun AirBridgeDashboard(
     }
 
     LaunchedEffect(selectedTab, state.macPeer.host) {
-        if (selectedTab == 1 && state.macPeer.isConfigured) {
+        if (selectedTab == 2 && state.macPeer.isConfigured) {
             loadMacDirectory(macPath, macSort)
+        }
+        if (selectedTab == 1 && state.macPeer.isConfigured) {
+            ContinuityHub.pullMacClipboardAndTelemetry(context)
         }
     }
 
@@ -128,13 +140,15 @@ fun AirBridgeDashboard(
                 state = state,
                 onRefresh = {
                     onRefreshStats()
-                    if (selectedTab == 1) loadMacDirectory(macPath, macSort)
+                    ContinuityHub.refreshPermissions(context)
+                    if (selectedTab == 2) loadMacDirectory(macPath, macSort)
+                    if (selectedTab == 1) ContinuityHub.pullMacClipboardAndTelemetry(context)
                 },
                 onQuit = onStopAndQuit
             )
 
             GlassTabBar(
-                tabs = listOf("Bridge", "Mac Files", "Storage"),
+                tabs = listOf("Bridge", "Continuity", "Mac Files", "Storage"),
                 selectedTab = selectedTab,
                 onSelect = { selectedTab = it }
             )
@@ -142,6 +156,7 @@ fun AirBridgeDashboard(
             when (selectedTab) {
                 0 -> BridgeScreen(
                     state = state,
+                    permissions = continuity.permissions,
                     showToken = showToken,
                     showPairPanel = showPairPanel,
                     manualHost = manualHost,
@@ -159,10 +174,60 @@ fun AirBridgeDashboard(
                     onManualHostChange = { manualHost = it },
                     onConnectManual = { connectManualHost(manualHost) },
                     onOpenSystemFiles = onOpenSystemFiles,
-                    onToggleAutoStart = onToggleAutoStart
+                    onToggleAutoStart = onToggleAutoStart,
+                    onRequestNotificationAccess = onRequestNotificationAccess,
+                    onRequestRuntimeContinuityPerms = onRequestRuntimeContinuityPerms,
+                    onRequestDndPolicyAccess = onRequestDndPolicyAccess,
+                    onOpenImeSettings = onOpenImeSettings
                 )
 
-                1 -> MacFilesScreen(
+                1 -> ContinuityScreen(
+                    state = state,
+                    continuity = continuity,
+                    onSyncClipToMac = {
+                        val item = ContinuityHub.readAndPushCurrentClipboard(context, force = true)
+                        Toast.makeText(
+                            context,
+                            if (item != null) "Clipboard sent to Mac" else "Phone clipboard is empty",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    },
+                    onPullMacClip = {
+                        ContinuityHub.pullMacClipboardAndTelemetry(context)
+                        Toast.makeText(context, "Pulled latest clipboard from Mac", Toast.LENGTH_SHORT).show()
+                    },
+                    onOpenImeSettings = onOpenImeSettings,
+                    onSendHandoff = { txt ->
+                        ContinuityHub.pushHandoffToMac(context, txt, "From Galaxy S25")
+                        Toast.makeText(context, "Sent to Mac", Toast.LENGTH_SHORT).show()
+                    },
+                    onAirDropFileToMac = {
+                        val peer = state.macPeer
+                        if (!peer.isConfigured) return@ContinuityScreen
+                        onPickFileForMacUpload { uri ->
+                            scope.launch {
+                                try {
+                                    val info = withContext(Dispatchers.IO) {
+                                        MacApiClient.uploadUri(context, peer, state.token, uri, "Downloads/AirBridgeDrop")
+                                    }
+                                    Toast.makeText(context, "AirDropped ${info.first} to Mac", Toast.LENGTH_SHORT).show()
+                                } catch (t: Throwable) {
+                                    Toast.makeText(context, "AirDrop failed: ${t.message}", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        }
+                    },
+                    onCaptureToMac = { mode ->
+                        val i = Intent(context, ContinuityCameraActivity::class.java).putExtra("mode", mode)
+                        context.startActivity(i)
+                    },
+                    onPingMac = {
+                        ContinuityHub.pingMac(context)
+                        Toast.makeText(context, "Ringing Mac...", Toast.LENGTH_SHORT).show()
+                    }
+                )
+
+                2 -> MacFilesScreen(
                     state = state,
                     macPath = macPath,
                     macSort = macSort,

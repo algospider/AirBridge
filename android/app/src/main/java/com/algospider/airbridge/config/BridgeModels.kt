@@ -22,6 +22,7 @@ data class StorageStats(
 data class MacPeerInfo(
     val host: String = "",
     val port: Int = 8788,
+    val mediaPort: Int = 8789,
     val name: String = "Mac",
     val shareRoot: String = ""
 ) {

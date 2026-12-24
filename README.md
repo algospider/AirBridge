@@ -5,7 +5,7 @@
 ![macOS](https://img.shields.io/badge/macOS-14%2B-7CC6F8)
 ![Android](https://img.shields.io/badge/Android-10%2B-5CE0A8)
 
-Zero-cable **Android ↔ macOS real-time dual wireless storage bridge** — built with modular Python (`airbridge_core`), native macOS SwiftUI glassmorphism, Jetpack Compose frosted UI, live Finder WebDAV drive mounting (`~/Phone`), and **Android System Files (`DocumentsProvider`)** integration with **zero automatic folder duplication**.
+Zero-cable **Android ↔ macOS Continuity suite & dual wireless storage bridge** — built with modular Python (`airbridge_core`), native macOS SwiftUI glassmorphism (`ScreenCaptureKit`, `AVFoundation`, `UserNotifications`), Jetpack Compose frosted UI (`Camera2`, `NotificationListenerService`, `TelecomManager`), live Finder WebDAV drive mounting (`~/Phone`), and **Android System Files (`DocumentsProvider`)** integration with **zero automatic folder duplication**.
 
 Companion minimal Android launcher: [algospider/KansoLauncher](https://github.com/algospider/KansoLauncher).
 
@@ -27,6 +27,12 @@ Download the latest binaries directly from **[GitHub Releases](https://github.co
 
 ## Core Capabilities
 
+- **Full Continuity Suite (macOS ↔ Galaxy S25)**
+  - **Universal Clipboard**: Real-time text & image clipboard sync between Mac (`NSPasteboard`) and S25 (foreground sync, Quick Settings Tile `Sync Clip to Mac`, Share Sheet, and optional `AirBridge Clipboard Bridge` IME) with SHA-256 loop prevention.
+  - **Notifications, Messages & Calls**: Mirror phone notifications with icons and inline `RemoteInput` replies to macOS Notification Center; read/reply to SMS threads, search contacts, and place/answer/decline calls directly from Mac.
+  - **Bidirectional Display & Control**: Mirror and control S25 on Mac (`scrcpy`), or mirror or extend (`CGVirtualDisplay` 2nd monitor) your Mac's `ScreenCaptureKit` display + system audio onto S25 (`MacRemoteDisplayActivity`) with touch, trackpad, scroll, zoom, and `CGEvent` keyboard/shortcut control.
+  - **Cross-Device Camera & Microphone**: Stream S25 Camera2 live to Mac (`1x–3x` zoom, front/back flip, torch, clipboard snapshots, `http://127.0.0.1:8789/phone-cam.mjpg` OBS Virtual Camera integration) and 48 kHz S25 mic audio to Mac output/`BlackHole 2ch` virtual mic + WAV recorder, or stream Mac camera & mic live to S25.
+  - **Handoff, AirDrop, Shared Notes, Media & Photos**: Bidirectional URL/browser-tab handoff, drag-and-drop AirDrop, Android Share Sheet (`AirBridge to Mac`), shared notes scratchpad, Recent S25 Photos browser, Now Playing media controls, Find My S25 alarm + Ping Mac, and Menu Bar Continuity companion.
 - **Dual Real-Time Wireless Storage (No Duplicate Copies)**
   - **Mac → Phone**: Mount live Android storage natively in Finder at `~/Phone` over loopback-authenticated **WebDAV Class 2** (streaming 128 KB chunks cleanly without buffering multi-GB videos in RAM), or browse/transfer individual files manually in **Dual Files** with shared **A-Z / Newest / Largest** sorting.
   - **Phone → Mac**: Browse Mac folders natively inside Android's **System Files (`DocumentsUI`)** app and standard Android file pickers (`MacDocumentsProvider`, `com.algospider.airbridge.documents`) alongside Internal Storage — with total/free capacity reporting, filename search (`/api/v1/mac/search`), rename, on-demand HTTP `Range` streaming (`StorageManager.openProxyFileDescriptor`), and a pinnable **Mac Drive** home shortcut — or inside AirBridge's **Mac Files** tab. *(Note: Google's separate Play Store "Files by Google" app restricts third-party non-root `DocumentsProvider` drives, whereas Android System Files, KansoLauncher `>files`, and Android app file pickers display Mac storage directly.)*
@@ -54,14 +60,15 @@ AirBridge/
 ├── bin/airbridge              # CLI wrapper
 ├── core/                      # Modular Python package (airbridge_core)
 │   ├── pyproject.toml
-│   ├── airbridge_core/        # config, db, client, discovery, sync_engine, webdav_proxy, mac_share, daemon, cli
-│   └── tests/test_sync_engine.py
+│   ├── airbridge_core/        # config, db, client, discovery, continuity, sync_engine, webdav_proxy, mac_share, daemon, cli
+│   └── tests/                 # test_sync_engine.py, test_continuity.py
 ├── macos/                     # Modular SwiftUI macOS Glassmorphism App (Package.swift)
-│   └── Sources/AirBridgeMac/  # Theme, Models, Services, Views, App
+│   └── Sources/AirBridgeMac/  # Theme, Models, Services (incl. MacMediaHost, ObsAndAudioBridge, PhoneMediaClient), Views, App
 ├── android/                   # Modular Kotlin + Compose + SAF Android App
 │   └── app/src/main/java/com/algospider/airbridge/
 │       ├── config/            # BridgeModels, BridgeConfig (.nomedia + LAN/token probe)
-│       ├── net/               # BridgeServer (WebDAV Class 2 + O(1) Range), MacApiClient
+│       ├── continuity/        # ContinuityHub, S25MediaService, MacRemoteActivities, Notifications/SMS/Calls
+│       ├── net/               # BridgeServer (WebDAV Class 2 + O(1) Range + Media), MacApiClient
 │       ├── saf/               # MacDocumentsProvider (Android Files + HTTP Range)
 │       └── ui/                # theme (GlassTheme), components, screens, AirBridgeDashboard
 └── scripts/
@@ -105,7 +112,13 @@ airbridge sync [--dry-run]    # Run or preview incremental 3-way folder sync
 airbridge mount               # Mount phone storage wirelessly in Finder (~/Phone)
 airbridge unmount             # Unmount ~/Phone Finder volume
 airbridge stop                # Unmount Finder & stop Mac daemon (0% idle CPU)
-airbridge quit                # Stop daemon, unmount ~/Phone, and quit AirBridge.app
+airbridge quit                # Stop daemon, unmount ~/Phone, close scrcpy, and quit AirBridge.app
+airbridge ring [--stop]       # Ring or silence Galaxy S25 (Find My Phone)
+airbridge mirror [--camera]   # Mirror S25 display or Continuity Camera via scrcpy
+airbridge clipboard [text]    # Push or pull Universal Clipboard item
+airbridge handoff <url>       # Open URL/snippet on Galaxy S25
+airbridge sms <num> <msg>     # Send SMS via Galaxy S25
+airbridge call <num>          # Place a call via Galaxy S25
 airbridge cleanup-clutter     # Archive stray root .xml dumps on phone to /sdcard/AirBridgeTrash
 ```
 

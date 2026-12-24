@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "airbridge-core"
-version = "2.4.1"
-description = "Zero-cable Android <-> macOS wireless sync engine, WebDAV Finder mount, and file share server"
+version = "3.0.0"
+description = "Zero-cable Android <-> macOS Continuity suite, wireless storage bridge, Finder mount, and cross-device media"
 requires-python = ">=3.10"
 
 [project.scripts]

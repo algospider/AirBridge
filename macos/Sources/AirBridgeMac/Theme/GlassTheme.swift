@@ -142,6 +142,7 @@ struct GlassActionButton: View {
 
 struct GlassIconButton: View {
     let systemName: String
+    var label: String? = nil
     let action: () -> Void
 
     var body: some View {
@@ -149,11 +150,13 @@ struct GlassIconButton: View {
             Image(systemName: systemName)
                 .font(.system(size: 11, weight: .medium))
                 .foregroundStyle(ObsGlass.textSecondary)
-                .frame(width: 24, height: 24)
+                .frame(width: 26, height: 26)
                 .background(ObsGlass.surfaceElevated, in: Circle())
                 .overlay(Circle().strokeBorder(ObsGlass.specularRim, lineWidth: 1))
         }
         .buttonStyle(GlassPressStyle())
+        .accessibilityLabel(label ?? systemName)
+        .help(label ?? "")
     }
 }
 

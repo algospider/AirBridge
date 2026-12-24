@@ -6,7 +6,7 @@ import sqlite3
 import threading
 import time
 from pathlib import Path
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from .config import DB_PATH
 
@@ -43,6 +43,40 @@ class SyncDatabase:
                     op TEXT NOT NULL,
                     rel_path TEXT NOT NULL,
                     bytes INTEGER NOT NULL
+                )
+                """
+            )
+            self.conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS continuity_clipboard (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    ts_ms INTEGER NOT NULL,
+                    origin TEXT NOT NULL,
+                    kind TEXT NOT NULL,
+                    hash TEXT NOT NULL UNIQUE,
+                    mime TEXT NOT NULL,
+                    text TEXT NOT NULL,
+                    image_b64 TEXT NOT NULL
+                )
+                """
+            )
+            self.conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS continuity_events (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    ts_ms INTEGER NOT NULL,
+                    event_type TEXT NOT NULL,
+                    summary TEXT NOT NULL
+                )
+                """
+            )
+            self.conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS continuity_notes (
+                    id INTEGER PRIMARY KEY CHECK (id = 1),
+                    origin TEXT NOT NULL,
+                    text TEXT NOT NULL,
+                    ts_ms INTEGER NOT NULL
                 )
                 """
             )
@@ -99,3 +133,112 @@ class SyncDatabase:
                 {"ts": r[0], "profile_id": r[1], "op": r[2], "rel_path": r[3], "bytes": r[4]}
                 for r in cur.fetchall()
             ]
+
+    def save_clipboard_item(
+        self,
+        ts_ms: int,
+        origin: str,
+        kind: str,
+        content_hash: str,
+        mime: str,
+        text: str = "",
+        image_b64: str = "",
+    ) -> None:
+        with self.lock:
+            self.conn.execute(
+                """
+                INSERT INTO continuity_clipboard (ts_ms, origin, kind, hash, mime, text, image_b64)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(hash) DO UPDATE SET
+                    ts_ms=excluded.ts_ms,
+                    origin=excluded.origin,
+                    kind=excluded.kind,
+                    mime=excluded.mime,
+                    text=excluded.text,
+                    image_b64=excluded.image_b64
+                """,
+                (ts_ms, origin, kind, content_hash, mime, text, image_b64),
+            )
+            # Keep history bounded to latest 50 rows so SQLite stays tiny
+            self.conn.execute(
+                """
+                DELETE FROM continuity_clipboard
+                WHERE id NOT IN (SELECT id FROM continuity_clipboard ORDER BY ts_ms DESC LIMIT 50)
+                """
+            )
+            self.conn.commit()
+
+    def recent_clipboard(self, limit: int = 20) -> List[Dict[str, Any]]:
+        with self.lock:
+            cur = self.conn.execute(
+                """
+                SELECT ts_ms, origin, kind, hash, mime, text, image_b64
+                FROM continuity_clipboard
+                ORDER BY ts_ms DESC
+                LIMIT ?
+                """,
+                (limit,),
+            )
+            return [
+                {
+                    "tsMs": r[0],
+                    "origin": r[1],
+                    "kind": r[2],
+                    "hash": r[3],
+                    "mime": r[4],
+                    "text": r[5],
+                    "imageBase64": r[6],
+                }
+                for r in cur.fetchall()
+            ]
+
+    def record_continuity_event(self, event_type: str, summary: str, ts_ms: Optional[int] = None) -> None:
+        now_ms = ts_ms or int(time.time() * 1000)
+        with self.lock:
+            self.conn.execute(
+                "INSERT INTO continuity_events (ts_ms, event_type, summary) VALUES (?, ?, ?)",
+                (now_ms, event_type, summary[:400]),
+            )
+            self.conn.execute(
+                """
+                DELETE FROM continuity_events
+                WHERE id NOT IN (SELECT id FROM continuity_events ORDER BY id DESC LIMIT 100)
+                """
+            )
+            self.conn.commit()
+
+    def recent_continuity_events(self, limit: int = 30) -> List[Dict[str, Any]]:
+        with self.lock:
+            cur = self.conn.execute(
+                "SELECT id, ts_ms, event_type, summary FROM continuity_events ORDER BY id DESC LIMIT ?",
+                (limit,),
+            )
+            return [
+                {"id": r[0], "tsMs": r[1], "type": r[2], "summary": r[3]}
+                for r in cur.fetchall()
+            ]
+
+    def save_shared_note(self, origin: str, text: str, ts_ms: Optional[int] = None) -> Dict[str, Any]:
+        now_ms = int(ts_ms or time.time() * 1000)
+        with self.lock:
+            self.conn.execute(
+                """
+                INSERT INTO continuity_notes (id, origin, text, ts_ms)
+                VALUES (1, ?, ?, ?)
+                ON CONFLICT(id) DO UPDATE SET
+                    origin=excluded.origin,
+                    text=excluded.text,
+                    ts_ms=excluded.ts_ms
+                """,
+                (origin, text, now_ms),
+            )
+            self.conn.commit()
+        return {"origin": origin, "text": text, "tsMs": now_ms}
+
+    def get_shared_note(self) -> Dict[str, Any]:
+        with self.lock:
+            cur = self.conn.execute("SELECT origin, text, ts_ms FROM continuity_notes WHERE id = 1")
+            row = cur.fetchone()
+        if not row:
+            return {"origin": "mac", "text": "", "tsMs": 0}
+        return {"origin": row[0], "text": row[1], "tsMs": row[2]}

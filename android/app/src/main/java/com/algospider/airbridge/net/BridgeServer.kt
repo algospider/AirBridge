@@ -1,12 +1,29 @@
 package com.algospider.airbridge.net
 
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.media.MediaScannerConnection
 import android.os.Build
 import android.os.StatFs
+import android.util.Base64
+import androidx.core.app.NotificationCompat
 import com.algospider.airbridge.AirBridgeApp
+import com.algospider.airbridge.R
 import com.algospider.airbridge.config.BridgeConfig
 import com.algospider.airbridge.config.MacPeerInfo
+import com.algospider.airbridge.continuity.AirBridgeNotificationListener
+import com.algospider.airbridge.continuity.CallBridge
+import com.algospider.airbridge.continuity.ContinuityCameraActivity
+import com.algospider.airbridge.continuity.ContinuityHub
+import com.algospider.airbridge.continuity.HandoffDispatcher
+import com.algospider.airbridge.continuity.MediaConsentActivity
+import com.algospider.airbridge.continuity.RingAlarmActivity
+import com.algospider.airbridge.continuity.S25MediaService
+import com.algospider.airbridge.continuity.SmsBridge
 import com.algospider.airbridge.saf.MacDocumentsProvider
 import org.json.JSONArray
 import org.json.JSONObject
@@ -46,6 +63,7 @@ class BridgeServer(
     private var serverSocket: ServerSocket? = null
     private var executor: ExecutorService? = null
     private val activeClients = AtomicInteger(0)
+    private val activeSockets = ConcurrentHashMap.newKeySet<Socket>()
 
     private data class DavLock(val token: String, val path: String, val expiresAt: Long)
     private val locks = ConcurrentHashMap<String, DavLock>()
@@ -90,11 +108,19 @@ class BridgeServer(
         } catch (_: Throwable) {
         }
         serverSocket = null
+        for (sock in activeSockets.toList()) {
+            try {
+                sock.close()
+            } catch (_: Throwable) {
+            }
+        }
+        activeSockets.clear()
         executor?.shutdownNow()
         executor = null
     }
 
     private fun handleClient(socket: Socket) {
+        activeSockets.add(socket)
         val count = activeClients.incrementAndGet()
         AirBridgeApp.updateState { it.copy(activeClients = count) }
         try {
@@ -181,6 +207,7 @@ class BridgeServer(
             }
         } catch (_: Throwable) {
         } finally {
+            activeSockets.remove(socket)
             try {
                 socket.close()
             } catch (_: Throwable) {
@@ -451,6 +478,7 @@ class BridgeServer(
                     val peer = MacPeerInfo(
                         host = obj.optString("macHost", ""),
                         port = obj.optInt("macPort", 8788),
+                        mediaPort = obj.optInt("mediaPort", 8789),
                         name = obj.optString("macName", "Mac"),
                         shareRoot = obj.optString("macRoot", "")
                     )
@@ -458,10 +486,377 @@ class BridgeServer(
                         BridgeConfig.saveMacPeer(context, peer)
                         AirBridgeApp.updateState { it.copy(macPeer = peer) }
                         MacDocumentsProvider.notifyRootsChanged(context)
+                        ContinuityHub.pullMacClipboardAndTelemetry(context)
                     }
                     sendJson(output, 200, JSONObject().put("ok", true).toString(), keepAlive)
                 } catch (_: Throwable) {
                     sendJson(output, 400, JSONObject().put("error", "Invalid JSON").toString(), keepAlive)
+                }
+            }
+
+            "/api/v1/continuity/status" -> {
+                drainBody(input, isChunked, contentLength)
+                ContinuityHub.refreshPermissions(context)
+                val p = ContinuityHub.state.value.permissions
+                val nm = context.getSystemService(NotificationManager::class.java)
+                val dndOn = nm != null && nm.currentInterruptionFilter != NotificationManager.INTERRUPTION_FILTER_ALL
+                val resp = JSONObject()
+                    .put("ok", true)
+                    .put("dndEnabled", dndOn)
+                    .put("activeNotifications", ContinuityHub.state.value.activeNotificationsCount)
+                    .put("ringing", ContinuityHub.state.value.ringingActive)
+                    .put("permissions", JSONObject()
+                        .put("notificationAccess", p.notificationAccess)
+                        .put("smsAccess", p.smsAccess)
+                        .put("contactsAccess", p.contactsAccess)
+                        .put("phoneAndCallsAccess", p.phoneAndCallsAccess)
+                        .put("cameraAccess", p.cameraAccess)
+                        .put("dndPolicyAccess", p.dndPolicyAccess)
+                        .put("clipboardImeEnabled", p.clipboardImeEnabled)
+                    )
+                sendJson(output, 200, resp.toString(), keepAlive)
+            }
+
+            "/api/v1/continuity/clipboard" -> {
+                if (method == "GET") {
+                    drainBody(input, isChunked, contentLength)
+                    val cur = ContinuityHub.state.value.latestClipboard
+                    val obj = JSONObject().put("ok", true)
+                    if (cur != null) {
+                        obj.put(
+                            "clipboard",
+                            JSONObject()
+                                .put("origin", cur.origin)
+                                .put("kind", cur.kind)
+                                .put("text", cur.text)
+                                .put("imageBase64", cur.imageBase64)
+                                .put("mime", cur.mime)
+                                .put("hash", cur.hash)
+                                .put("tsMs", cur.tsMs)
+                        )
+                    }
+                    sendJson(output, 200, obj.toString(), keepAlive)
+                } else {
+                    val body = readBodyBytes(input, isChunked, contentLength)
+                    try {
+                        val obj = JSONObject(String(body, StandardCharsets.UTF_8))
+                        val applied = ContinuityHub.applyClipboardFromMac(context, obj)
+                        sendJson(output, 200, JSONObject().put("ok", true).put("hash", applied.hash).toString(), keepAlive)
+                    } catch (t: Throwable) {
+                        sendJson(output, 400, JSONObject().put("ok", false).put("error", t.message ?: "Bad clipboard payload").toString(), keepAlive)
+                    }
+                }
+            }
+
+            "/api/v1/continuity/notifications" -> {
+                drainBody(input, isChunked, contentLength)
+                sendJson(
+                    output,
+                    200,
+                    JSONObject().put("ok", true).put("notifications", AirBridgeNotificationListener.getNotificationsJson()).toString(),
+                    keepAlive
+                )
+            }
+
+            "/api/v1/continuity/notifications/action" -> {
+                val body = readBodyBytes(input, isChunked, contentLength)
+                try {
+                    val obj = JSONObject(String(body, StandardCharsets.UTF_8))
+                    val key = obj.getString("key")
+                    val idx = obj.optInt("actionIndex", 0)
+                    val reply = if (obj.has("replyText") && !obj.isNull("replyText")) obj.getString("replyText") else null
+                    val ok = AirBridgeNotificationListener.triggerAction(key, idx, reply)
+                    sendJson(output, if (ok) 200 else 404, JSONObject().put("ok", ok).toString(), keepAlive)
+                } catch (t: Throwable) {
+                    sendJson(output, 400, JSONObject().put("ok", false).put("error", t.message ?: "Action error").toString(), keepAlive)
+                }
+            }
+
+            "/api/v1/continuity/notifications/dismiss" -> {
+                val body = readBodyBytes(input, isChunked, contentLength)
+                try {
+                    val obj = JSONObject(String(body, StandardCharsets.UTF_8))
+                    val ok = AirBridgeNotificationListener.dismiss(obj.getString("key"))
+                    sendJson(output, 200, JSONObject().put("ok", ok).toString(), keepAlive)
+                } catch (t: Throwable) {
+                    sendJson(output, 400, JSONObject().put("ok", false).put("error", t.message ?: "Dismiss error").toString(), keepAlive)
+                }
+            }
+
+            "/api/v1/continuity/sms/threads" -> {
+                drainBody(input, isChunked, contentLength)
+                val limit = query["limit"]?.toIntOrNull() ?: 40
+                sendJson(output, 200, SmsBridge.listThreads(context, limit).toString(), keepAlive)
+            }
+
+            "/api/v1/continuity/sms/messages" -> {
+                drainBody(input, isChunked, contentLength)
+                val tid = query["threadId"]?.toLongOrNull() ?: 0L
+                val limit = query["limit"]?.toIntOrNull() ?: 80
+                sendJson(output, 200, SmsBridge.getMessages(context, tid, limit).toString(), keepAlive)
+            }
+
+            "/api/v1/continuity/sms/send" -> {
+                val body = readBodyBytes(input, isChunked, contentLength)
+                try {
+                    val obj = JSONObject(String(body, StandardCharsets.UTF_8))
+                    val res = SmsBridge.sendSms(context, obj.getString("address"), obj.getString("body"))
+                    sendJson(output, if (res.optBoolean("ok")) 200 else 400, res.toString(), keepAlive)
+                } catch (t: Throwable) {
+                    sendJson(output, 400, JSONObject().put("ok", false).put("error", t.message ?: "SMS send error").toString(), keepAlive)
+                }
+            }
+
+            "/api/v1/continuity/contacts" -> {
+                drainBody(input, isChunked, contentLength)
+                val q = query["q"].orEmpty()
+                val limit = query["limit"]?.toIntOrNull() ?: 40
+                sendJson(output, 200, SmsBridge.searchContacts(context, q, limit).toString(), keepAlive)
+            }
+
+            "/api/v1/continuity/calls/log" -> {
+                drainBody(input, isChunked, contentLength)
+                val limit = query["limit"]?.toIntOrNull() ?: 40
+                sendJson(output, 200, CallBridge.getCallLog(context, limit).toString(), keepAlive)
+            }
+
+            "/api/v1/continuity/calls/action" -> {
+                val body = readBodyBytes(input, isChunked, contentLength)
+                try {
+                    val obj = JSONObject(String(body, StandardCharsets.UTF_8))
+                    val res = CallBridge.performAction(
+                        context,
+                        obj.getString("action"),
+                        obj.optString("number", ""),
+                        obj.optString("message", "")
+                    )
+                    sendJson(output, if (res.optBoolean("ok")) 200 else 400, res.toString(), keepAlive)
+                } catch (t: Throwable) {
+                    sendJson(output, 400, JSONObject().put("ok", false).put("error", t.message ?: "Call error").toString(), keepAlive)
+                }
+            }
+
+            "/api/v1/continuity/media/control" -> {
+                val body = readBodyBytes(input, isChunked, contentLength)
+                try {
+                    val obj = JSONObject(String(body, StandardCharsets.UTF_8))
+                    val ok = AirBridgeNotificationListener.controlMedia(context, obj.getString("command"))
+                    sendJson(output, 200, JSONObject().put("ok", ok).toString(), keepAlive)
+                } catch (t: Throwable) {
+                    sendJson(output, 400, JSONObject().put("ok", false).put("error", t.message ?: "Media error").toString(), keepAlive)
+                }
+            }
+
+            "/api/v1/continuity/ring" -> {
+                val body = readBodyBytes(input, isChunked, contentLength)
+                val active = try {
+                    JSONObject(String(body, StandardCharsets.UTF_8)).optBoolean("active", true)
+                } catch (_: Throwable) {
+                    true
+                }
+                if (active) RingAlarmActivity.startRing(context) else RingAlarmActivity.stopRing(context)
+                sendJson(output, 200, JSONObject().put("ok", true).put("active", active).toString(), keepAlive)
+            }
+
+            "/api/v1/continuity/handoff" -> {
+                val body = readBodyBytes(input, isChunked, contentLength)
+                try {
+                    val obj = JSONObject(String(body, StandardCharsets.UTF_8))
+                    HandoffDispatcher.deliverFromMac(
+                        context,
+                        obj.optString("url", ""),
+                        obj.optString("text", ""),
+                        obj.optString("title", "")
+                    )
+                    sendJson(output, 200, JSONObject().put("ok", true).toString(), keepAlive)
+                } catch (t: Throwable) {
+                    sendJson(output, 400, JSONObject().put("ok", false).put("error", t.message ?: "Handoff error").toString(), keepAlive)
+                }
+            }
+
+            "/api/v1/continuity/camera/capture" -> {
+                val body = readBodyBytes(input, isChunked, contentLength)
+                val mode = try {
+                    JSONObject(String(body, StandardCharsets.UTF_8)).optString("mode", "photo")
+                } catch (_: Throwable) {
+                    "photo"
+                }
+                val reqId = UUID.randomUUID().toString()
+                val i = Intent(context, ContinuityCameraActivity::class.java)
+                    .putExtra("mode", mode)
+                    .putExtra("requestId", reqId)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                context.startActivity(i)
+                sendJson(output, 200, JSONObject().put("ok", true).put("requestId", reqId).put("mode", mode).toString(), keepAlive)
+            }
+
+            "/api/v1/continuity/dnd" -> {
+                val body = readBodyBytes(input, isChunked, contentLength)
+                val enabled = try {
+                    JSONObject(String(body, StandardCharsets.UTF_8)).optBoolean("enabled", true)
+                } catch (_: Throwable) {
+                    true
+                }
+                val nm = context.getSystemService(NotificationManager::class.java)
+                if (nm == null || !nm.isNotificationPolicyAccessGranted) {
+                    sendJson(
+                        output,
+                        403,
+                        JSONObject().put("ok", false).put("permissionRequired", "ACCESS_NOTIFICATION_POLICY").put("error", "Grant Do Not Disturb access on Galaxy S25").toString(),
+                        keepAlive
+                    )
+                } else {
+                    nm.setInterruptionFilter(
+                        if (enabled) NotificationManager.INTERRUPTION_FILTER_PRIORITY else NotificationManager.INTERRUPTION_FILTER_ALL
+                    )
+                    ContinuityHub.pushPhoneTelemetry(context)
+                    sendJson(output, 200, JSONObject().put("ok", true).put("dndEnabled", enabled).toString(), keepAlive)
+                }
+            }
+
+            "/api/v1/continuity/media-bridge" -> {
+                val body = readBodyBytes(input, isChunked, contentLength)
+                val obj = try {
+                    JSONObject(String(body, StandardCharsets.UTF_8))
+                } catch (_: Throwable) {
+                    JSONObject()
+                }
+                val wantCam = obj.optBoolean("camera", false)
+                val wantMic = obj.optBoolean("mic", false)
+                val facing = obj.optString("facing", "back")
+                val torch = obj.optBoolean("torch", false)
+                val zoom = obj.optDouble("zoom", 1.0).toFloat()
+                val started = S25MediaService.updateStreams(context, wantCam, wantMic, facing, torch, zoom)
+                if (!started && (wantCam || wantMic)) {
+                    val prompt = Intent(context, MediaConsentActivity::class.java)
+                        .putExtra(S25MediaService.EXTRA_CAMERA, wantCam)
+                        .putExtra(S25MediaService.EXTRA_MIC, wantMic)
+                        .putExtra(S25MediaService.EXTRA_FACING, facing)
+                        .putExtra(S25MediaService.EXTRA_TORCH, torch)
+                        .putExtra(S25MediaService.EXTRA_ZOOM, zoom)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    try {
+                        val pi = PendingIntent.getActivity(
+                            context,
+                            79,
+                            prompt,
+                            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+                        )
+                        val notif = NotificationCompat.Builder(context, AirBridgeApp.CHANNEL_ID)
+                            .setSmallIcon(R.drawable.ic_bridge_tile)
+                            .setContentTitle("Allow Mac Camera / Mic Stream")
+                            .setContentText("Tap to start live Galaxy S25 stream")
+                            .setAutoCancel(true)
+                            .setPriority(NotificationCompat.PRIORITY_HIGH)
+                            .setContentIntent(pi)
+                            .build()
+                        context.getSystemService(NotificationManager::class.java)?.notify(8791, notif)
+                    } catch (_: Throwable) {
+                    }
+                    try {
+                        context.startActivity(prompt)
+                    } catch (_: Throwable) {
+                    }
+                    sendJson(output, 202, JSONObject().put("ok", false).put("needsApproval", true).put("error", "Tap notification on Galaxy S25 to allow stream").toString(), keepAlive)
+                } else {
+                    sendJson(output, 200, JSONObject().put("ok", true).put("camera", wantCam).put("mic", wantMic).put("facing", facing).put("zoom", zoom.toDouble()).toString(), keepAlive)
+                }
+            }
+
+            "/api/v1/continuity/photos/recent" -> {
+                drainBody(input, isChunked, contentLength)
+                val limit = (query["limit"]?.toIntOrNull() ?: 30).coerceIn(1, 60)
+                val arr = collectRecentPhotoThumbnails(limit)
+                sendJson(output, 200, JSONObject().put("ok", true).put("photos", arr).toString(), keepAlive)
+            }
+
+            "/api/v1/continuity/note" -> {
+                if (method == "GET") {
+                    drainBody(input, isChunked, contentLength)
+                    val cur = ContinuityHub.state.value
+                    sendJson(
+                        output,
+                        200,
+                        JSONObject().put("ok", true).put(
+                            "note",
+                            JSONObject()
+                                .put("origin", cur.sharedNoteOrigin)
+                                .put("text", cur.sharedNote)
+                                .put("tsMs", cur.sharedNoteTsMs)
+                        ).toString(),
+                        keepAlive
+                    )
+                } else {
+                    val body = readBodyBytes(input, isChunked, contentLength)
+                    val obj = try {
+                        JSONObject(String(body, StandardCharsets.UTF_8))
+                    } catch (_: Throwable) {
+                        JSONObject()
+                    }
+                    ContinuityHub.updateSharedNote(
+                        context,
+                        obj.optString("origin", "mac"),
+                        obj.optString("text", ""),
+                        obj.optLong("tsMs", System.currentTimeMillis()),
+                        pushToMac = false
+                    )
+                    sendJson(output, 200, JSONObject().put("ok", true).toString(), keepAlive)
+                }
+            }
+
+            "/api/v1/continuity/camera/frame" -> {
+                drainBody(input, isChunked, contentLength)
+                val jpeg = S25MediaService.latestFrame
+                if (jpeg == null) {
+                    sendJson(output, 503, JSONObject().put("error", "S25 camera stream not active").toString(), keepAlive)
+                } else {
+                    sendBytes(output, 200, "OK", jpeg, "image/jpeg", keepAlive)
+                }
+            }
+
+            "/api/v1/continuity/camera/stream" -> {
+                drainBody(input, isChunked, contentLength)
+                val hdr = "HTTP/1.1 200 OK\r\nContent-Type: multipart/x-mixed-replace; boundary=airbridgeframe\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n"
+                output.write(hdr.toByteArray(StandardCharsets.US_ASCII))
+                output.flush()
+                var lastSeq = -1L
+                try {
+                    while (running.get()) {
+                        val (seq, frame) = S25MediaService.waitNextFrame(lastSeq, 800L)
+                        if (frame != null && seq != lastSeq) {
+                            lastSeq = seq
+                            val partHdr = "--airbridgeframe\r\nContent-Type: image/jpeg\r\nContent-Length: ${frame.size}\r\n\r\n"
+                            output.write(partHdr.toByteArray(StandardCharsets.US_ASCII))
+                            output.write(frame)
+                            output.write("\r\n".toByteArray(StandardCharsets.US_ASCII))
+                            output.flush()
+                        } else if (!ContinuityHub.state.value.s25CameraStreaming && frame == null) {
+                            Thread.sleep(200)
+                        }
+                    }
+                } catch (_: Throwable) {
+                }
+            }
+
+            "/api/v1/continuity/mic/stream" -> {
+                drainBody(input, isChunked, contentLength)
+                val hdr = "HTTP/1.1 200 OK\r\nContent-Type: audio/L16; rate=48000; channels=1\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n"
+                output.write(hdr.toByteArray(StandardCharsets.US_ASCII))
+                output.flush()
+                val q = S25MediaService.subscribeMic()
+                try {
+                    while (running.get()) {
+                        val chunk = S25MediaService.pollMicChunk(q)
+                        if (chunk != null) {
+                            output.write(chunk)
+                            output.flush()
+                        } else if (!ContinuityHub.state.value.s25MicStreaming) {
+                            Thread.sleep(150)
+                        }
+                    }
+                } catch (_: Throwable) {
+                } finally {
+                    S25MediaService.unsubscribeMic(q)
                 }
             }
 
@@ -1007,6 +1402,58 @@ class BridgeServer(
             sb.append(b.toChar())
             prevCr = (b == '\r'.code)
         }
+    }
+
+    private fun collectRecentPhotoThumbnails(limit: Int): JSONArray {
+        val dirs = listOf("DCIM/Camera", "Pictures/Screenshots")
+        val candidates = ArrayList<File>()
+        for (relDir in dirs) {
+            val dir = File(rootDir, relDir)
+            if (!dir.exists() || !dir.isDirectory) continue
+            dir.listFiles()?.forEach { f ->
+                if (f.isFile) {
+                    val lower = f.name.lowercase(Locale.US)
+                    if (lower.endsWith(".jpg") || lower.endsWith(".jpeg") || lower.endsWith(".png") || lower.endsWith(".webp") || lower.endsWith(".heic")) {
+                        candidates.add(f)
+                    }
+                }
+            }
+        }
+        candidates.sortByDescending { it.lastModified() }
+        val basePath = rootDir.canonicalPath
+        val arr = JSONArray()
+        for (file in candidates.take(limit)) {
+            val thumbB64 = try {
+                val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeFile(file.absolutePath, opts)
+                var sample = 1
+                val maxDim = maxOf(opts.outWidth, opts.outHeight)
+                while (maxDim / sample > 360) sample *= 2
+                val decOpts = BitmapFactory.Options().apply { inSampleSize = sample }
+                val bmp = BitmapFactory.decodeFile(file.absolutePath, decOpts)
+                if (bmp != null) {
+                    val out = ByteArrayOutputStream()
+                    bmp.compress(Bitmap.CompressFormat.JPEG, 76, out)
+                    bmp.recycle()
+                    Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+                } else {
+                    ""
+                }
+            } catch (_: Throwable) {
+                ""
+            }
+            if (thumbB64.isEmpty()) continue
+            val rel = file.canonicalPath.removePrefix(basePath).trimStart('/')
+            arr.put(
+                JSONObject()
+                    .put("path", rel)
+                    .put("name", file.name)
+                    .put("size", file.length())
+                    .put("mtimeMs", file.lastModified())
+                    .put("thumbBase64", thumbB64)
+            )
+        }
+        return arr
     }
 
     private fun resolveSafeFile(rel: String): File? {

@@ -21,17 +21,17 @@ struct DualFilesView: View {
                 GlassPanel {
                     VStack(alignment: .leading, spacing: 10) {
                         HStack {
-                            Label("Phone  /\(vm.phonePath)", systemImage: "iphone")
+                            Label(vm.phonePath.isEmpty ? "Phone · /" : "Phone · /\(vm.phonePath)", systemImage: "iphone")
                                 .font(.system(size: 13, weight: .semibold))
                                 .lineLimit(1)
                             Spacer()
                             if !vm.phonePath.isEmpty {
-                                GlassIconButton(systemName: "chevron.up") {
+                                GlassIconButton(systemName: "chevron.up", label: "Parent folder on Phone") {
                                     let parent = (vm.phonePath as NSString).deletingLastPathComponent
                                     vm.loadPhoneDir(parent == "." ? "" : parent)
                                 }
                             }
-                            GlassIconButton(systemName: "arrow.clockwise") {
+                            GlassIconButton(systemName: "arrow.clockwise", label: "Refresh Phone directory") {
                                 vm.loadPhoneDir(vm.phonePath)
                             }
                         }
@@ -55,7 +55,7 @@ struct DualFilesView: View {
                                         DualFileRow(
                                             entry: entry,
                                             folderTint: ObsGlass.accent,
-                                            actionTitle: "-> Mac",
+                                            actionTitle: "→ Mac",
                                             onOpenDir: { vm.loadPhoneDir(entry.path) },
                                             onTransfer: { vm.pullFromPhone(entry) }
                                         )
@@ -69,17 +69,17 @@ struct DualFilesView: View {
                 GlassPanel {
                     VStack(alignment: .leading, spacing: 10) {
                         HStack {
-                            Label("Mac  ~/\(vm.macPath)", systemImage: "laptopcomputer")
+                            Label(vm.macPath.isEmpty ? "Mac · ~/" : "Mac · ~/\(vm.macPath)", systemImage: "laptopcomputer")
                                 .font(.system(size: 13, weight: .semibold))
                                 .lineLimit(1)
                             Spacer()
                             if !vm.macPath.isEmpty {
-                                GlassIconButton(systemName: "chevron.up") {
+                                GlassIconButton(systemName: "chevron.up", label: "Parent folder on Mac") {
                                     let parent = (vm.macPath as NSString).deletingLastPathComponent
                                     vm.loadMacDir(parent == "." ? "" : parent)
                                 }
                             }
-                            GlassIconButton(systemName: "arrow.clockwise") {
+                            GlassIconButton(systemName: "arrow.clockwise", label: "Refresh Mac directory") {
                                 vm.loadMacDir(vm.macPath)
                             }
                         }
@@ -103,7 +103,7 @@ struct DualFilesView: View {
                                         DualFileRow(
                                             entry: entry,
                                             folderTint: ObsGlass.live,
-                                            actionTitle: "-> Phone",
+                                            actionTitle: "→ Phone",
                                             onOpenDir: { vm.loadMacDir(entry.path) },
                                             onTransfer: { vm.pushToPhone(entry) }
                                         )
@@ -129,15 +129,27 @@ private struct DualFileRow: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 10) {
-                Image(systemName: entry.isDir ? "folder.fill" : "doc")
-                    .foregroundStyle(entry.isDir ? folderTint : ObsGlass.textSecondary)
-                    .frame(width: 16)
-                Text(entry.name)
-                    .font(.system(size: 13))
-                    .foregroundStyle(entry.name.hasPrefix(".") ? ObsGlass.textSecondary : ObsGlass.textPrimary)
-                    .lineLimit(1)
-                Spacer()
-                if !entry.isDir {
+                if entry.isDir {
+                    Button(action: onOpenDir) {
+                        Image(systemName: "folder.fill")
+                            .foregroundStyle(folderTint)
+                            .frame(width: 16)
+                        Text(entry.name)
+                            .font(.system(size: 13))
+                            .foregroundStyle(entry.name.hasPrefix(".") ? ObsGlass.textSecondary : ObsGlass.textPrimary)
+                            .lineLimit(1)
+                        Spacer()
+                    }
+                    .buttonStyle(.plain)
+                } else {
+                    Image(systemName: "doc")
+                        .foregroundStyle(ObsGlass.textSecondary)
+                        .frame(width: 16)
+                    Text(entry.name)
+                        .font(.system(size: 13))
+                        .foregroundStyle(entry.name.hasPrefix(".") ? ObsGlass.textSecondary : ObsGlass.textPrimary)
+                        .lineLimit(1)
+                    Spacer()
                     Text(formatByteCount(entry.size))
                         .font(.system(size: 11).monospacedDigit())
                         .foregroundStyle(ObsGlass.textMuted)
@@ -152,8 +164,6 @@ private struct DualFileRow: View {
             }
             .padding(.horizontal, 6)
             .padding(.vertical, 7)
-            .contentShape(Rectangle())
-            .onTapGesture { if entry.isDir { onOpenDir() } }
 
             Rectangle().fill(ObsGlass.divider).frame(height: 1)
         }

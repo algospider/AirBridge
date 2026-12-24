@@ -1,20 +1,29 @@
 package com.algospider.airbridge
 
 import android.app.Notification
+import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import com.algospider.airbridge.config.BridgeConfig
 import com.algospider.airbridge.config.MacPeerInfo
+import com.algospider.airbridge.continuity.CallBridge
+import com.algospider.airbridge.continuity.ClipboardRelayActivity
+import com.algospider.airbridge.continuity.ContinuityHub
+import com.algospider.airbridge.continuity.RingAlarmActivity
+import com.algospider.airbridge.continuity.S25MediaService
+import com.algospider.airbridge.continuity.SmsBridge
 import com.algospider.airbridge.net.BridgeServer
 import com.algospider.airbridge.saf.MacDocumentsProvider
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.database.ContentObserver
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.IBinder
+import android.provider.Telephony
 import androidx.core.app.NotificationCompat
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.Executors
@@ -30,18 +39,23 @@ class BridgeService : Service() {
     private val pendingMacResolves = ConcurrentLinkedQueue<NsdServiceInfo>()
     private val resolvingMac = AtomicBoolean(false)
     private val bgExecutor = Executors.newSingleThreadExecutor()
+    private var smsObserver: ContentObserver? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_STOP, ACTION_STOP_AND_QUIT -> {
+                val quitApp = intent.action == ACTION_STOP_AND_QUIT
                 BridgeConfig.setWasRunning(this, false)
-                if (intent.action == ACTION_STOP_AND_QUIT) {
-                    sendBroadcast(Intent(ACTION_FINISH_ACTIVITY).setPackage(packageName))
-                }
+                S25MediaService.stopAll(this)
+                RingAlarmActivity.stopRing(this)
+                teardownBridgeResources(clearAllNotifications = quitApp)
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
+                if (quitApp) {
+                    AirBridgeApp.finishAllActivities()
+                }
                 return START_NOT_STICKY
             }
             ACTION_REFRESH -> {
@@ -73,6 +87,7 @@ class BridgeService : Service() {
                 server = srv
                 acquireWifiLock()
                 registerMdns(port)
+                registerContinuityWatchers()
                 BridgeConfig.setWasRunning(this, true)
                 AirBridgeApp.updateState {
                     it.copy(
@@ -219,6 +234,8 @@ class BridgeService : Service() {
                         BridgeConfig.saveMacPeer(this@BridgeService, peer)
                         AirBridgeApp.updateState { it.copy(macPeer = peer) }
                         MacDocumentsProvider.notifyRootsChanged(this@BridgeService)
+                        ContinuityHub.pullMacClipboardAndTelemetry(this@BridgeService)
+                        ContinuityHub.pushPhoneTelemetry(this@BridgeService)
                     }
                     resolvingMac.set(false)
                     drainMacResolveQueue(mgr)
@@ -236,23 +253,60 @@ class BridgeService : Service() {
             Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
-        val stopIntent = PendingIntent.getService(
+        val pauseIntent = PendingIntent.getService(
+            this,
+            4,
+            Intent(this, BridgeService::class.java).setAction(ACTION_STOP),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+        val quitIntent = PendingIntent.getService(
             this,
             2,
             Intent(this, BridgeService::class.java).setAction(ACTION_STOP_AND_QUIT),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
+        val clipIntent = PendingIntent.getActivity(
+            this,
+            3,
+            Intent(this, ClipboardRelayActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
         return NotificationCompat.Builder(this, AirBridgeApp.CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_bridge_tile)
-            .setContentTitle("AirBridge Dual Wi-Fi Live")
-            .setContentText("$ip:$port · Tap Stop & Quit to save battery")
+            .setContentTitle("AirBridge Continuity Live")
+            .setContentText("$ip:$port · Storage, Clipboard, Notifications & Calls ready")
             .setOngoing(true)
             .setContentIntent(openIntent)
-            .addAction(0, "Stop & Quit", stopIntent)
+            .addAction(0, "Sync Clip", clipIntent)
+            .addAction(0, "Stop", pauseIntent)
+            .addAction(0, "Quit", quitIntent)
             .build()
     }
 
-    override fun onDestroy() {
+    private fun registerContinuityWatchers() {
+        ContinuityHub.refreshPermissions(this)
+        CallBridge.registerCallListener(this)
+        if (smsObserver == null && SmsBridge.hasSmsRead(this)) {
+            try {
+                val obs = SmsBridge.createSmsObserver(this)
+                contentResolver.registerContentObserver(Telephony.Sms.CONTENT_URI, true, obs)
+                smsObserver = obs
+            } catch (_: Throwable) {
+            }
+        }
+        ContinuityHub.pullMacClipboardAndTelemetry(this)
+        ContinuityHub.pushPhoneTelemetry(this)
+    }
+
+    private fun teardownBridgeResources(clearAllNotifications: Boolean = false) {
+        smsObserver?.let {
+            try {
+                contentResolver.unregisterContentObserver(it)
+            } catch (_: Throwable) {
+            }
+        }
+        smsObserver = null
+        CallBridge.unregisterCallListener(this)
         server?.stop()
         server = null
         try {
@@ -271,10 +325,21 @@ class BridgeService : Service() {
         }
         wifiLock = null
         bgExecutor.shutdownNow()
+        try {
+            val nm = getSystemService(NotificationManager::class.java)
+            if (clearAllNotifications) nm?.cancelAll() else nm?.cancel(NOTIF_ID)
+        } catch (_: Throwable) {
+        }
         AirBridgeApp.updateState { it.copy(running = false, activeClients = 0) }
         AirBridgeWidgetProvider.refreshAll(this)
         BridgeTileService.requestTileUpdate(this)
         broadcastStatus(false, BridgeConfig.getWifiIpAddress(this), BridgeConfig.getPort(this))
+    }
+
+    override fun onDestroy() {
+        S25MediaService.stopAll(this)
+        RingAlarmActivity.stopRing(this)
+        teardownBridgeResources(clearAllNotifications = false)
         super.onDestroy()
     }
 
@@ -292,17 +357,29 @@ class BridgeService : Service() {
         }
 
         fun stop(context: Context) {
-            val intent = Intent(context, BridgeService::class.java).setAction(ACTION_STOP)
-            context.startService(intent)
+            BridgeConfig.setWasRunning(context, false)
+            S25MediaService.stopAll(context)
+            RingAlarmActivity.stopRing(context)
+            try {
+                context.stopService(Intent(context, BridgeService::class.java))
+            } catch (_: Throwable) {
+            }
+            try {
+                context.getSystemService(NotificationManager::class.java)?.cancel(NOTIF_ID)
+            } catch (_: Throwable) {
+            }
+            AirBridgeApp.updateState { it.copy(running = false, activeClients = 0) }
+            AirBridgeWidgetProvider.refreshAll(context)
+            BridgeTileService.requestTileUpdate(context)
         }
 
         fun stopAndQuit(context: Context) {
-            BridgeConfig.setWasRunning(context, false)
-            val intent = Intent(context, BridgeService::class.java).setAction(ACTION_STOP_AND_QUIT)
+            stop(context)
             try {
-                context.startService(intent)
+                context.getSystemService(NotificationManager::class.java)?.cancelAll()
             } catch (_: Throwable) {
             }
+            AirBridgeApp.finishAllActivities()
         }
     }
 }

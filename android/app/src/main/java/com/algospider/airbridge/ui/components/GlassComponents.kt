@@ -106,10 +106,16 @@ fun GlassHeader(
                         .clip(CircleShape)
                         .background(dotColor)
                 )
+                Text(
+                    text = if (state.running) "Live" else "Stopped",
+                    color = if (state.running) AirGlassTokens.Live else AirGlassTokens.TextMuted,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium
+                )
             }
             Text(
                 text = if (state.macPeer.isConfigured) {
-                    "${Build.MODEL} <-> ${state.macPeer.name}"
+                    "${Build.MODEL} ↔ ${state.macPeer.name}"
                 } else {
                     "${Build.MODEL} · Dual glass sync"
                 },
@@ -123,12 +129,12 @@ fun GlassHeader(
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(
                 modifier = Modifier
-                    .size(34.dp)
-                    .frostedGlass(CircleShape, fill = AirGlassTokens.GlassFillSubtle, topGlowRadiusDp = 17.dp)
+                    .size(40.dp)
+                    .frostedGlass(CircleShape, fill = AirGlassTokens.GlassFillSubtle, topGlowRadiusDp = 20.dp)
                     .clickable(onClick = onRefresh),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(Icons.Rounded.Refresh, contentDescription = "Refresh", tint = AirGlassTokens.TextSecondary, modifier = Modifier.size(16.dp))
+                Icon(Icons.Rounded.Refresh, contentDescription = "Refresh status", tint = AirGlassTokens.TextSecondary, modifier = Modifier.size(18.dp))
             }
 
             Row(
@@ -140,11 +146,11 @@ fun GlassHeader(
                         topGlowRadiusDp = 99.dp
                     )
                     .clickable(onClick = onQuit)
-                    .padding(horizontal = 12.dp, vertical = 7.dp),
+                    .padding(horizontal = 13.dp, vertical = 9.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Icon(Icons.Rounded.Close, contentDescription = null, tint = AirGlassTokens.Danger, modifier = Modifier.size(14.dp))
+                Icon(Icons.Rounded.Close, contentDescription = "Quit AirBridge", tint = AirGlassTokens.Danger, modifier = Modifier.size(14.dp))
                 Text("Quit", color = AirGlassTokens.Danger, fontSize = 12.sp, fontWeight = FontWeight.Medium)
             }
         }

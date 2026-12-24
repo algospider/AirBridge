@@ -17,9 +17,9 @@
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>2.1.0</string>
+    <string>3.1.0</string>
     <key>CFBundleVersion</key>
-    <string>3</string>
+    <string>10</string>
     <key>LSApplicationCategoryType</key>
     <string>public.app-category.utilities</string>
     <key>LSMinimumSystemVersion</key>
@@ -38,5 +38,13 @@
     </array>
     <key>NSLocalNetworkUsageDescription</key>
     <string>AirBridge uses local Wi-Fi to discover and sync files directly with your Android device.</string>
+    <key>NSAppleEventsUsageDescription</key>
+    <string>AirBridge optionally reads your active browser tab URL when you trigger Handoff to your Galaxy S25.</string>
+    <key>NSScreenCaptureUsageDescription</key>
+    <string>AirBridge streams your Mac display to your paired Galaxy S25 for remote display and touch control.</string>
+    <key>NSCameraUsageDescription</key>
+    <string>AirBridge lets your paired Galaxy S25 view your Mac camera on demand.</string>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>AirBridge streams your Mac microphone to your paired Galaxy S25 on demand.</string>
 </dict>
 </plist>

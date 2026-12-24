@@ -174,10 +174,18 @@ class PhoneClient:
         with self._open(req, timeout=15.0) as resp:
             return json.loads(resp.read().decode("utf-8"))
 
-    def register_mac_peer(self, mac_host: str, mac_port: int, mac_name: str, share_root: str) -> Dict[str, Any]:
+    def register_mac_peer(
+        self,
+        mac_host: str,
+        mac_port: int,
+        mac_name: str,
+        share_root: str,
+        media_port: int = 8789,
+    ) -> Dict[str, Any]:
         payload = json.dumps({
             "macHost": mac_host,
             "macPort": mac_port,
+            "mediaPort": media_port,
             "macName": mac_name,
             "macRoot": share_root,
         }).encode("utf-8")
@@ -189,3 +197,102 @@ class PhoneClient:
         )
         with self._open(req, timeout=5.0) as resp:
             return json.loads(resp.read().decode("utf-8"))
+
+    def _api_get(self, path_and_query: str, timeout: float = 8.0) -> Dict[str, Any]:
+        req = urllib.request.Request(f"{self.base_url}{path_and_query}", headers=self._headers(), method="GET")
+        with self._open(req, timeout=timeout) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+
+    def _api_post(self, path_and_query: str, body: Dict[str, Any], timeout: float = 10.0) -> Dict[str, Any]:
+        raw = json.dumps(body).encode("utf-8")
+        req = urllib.request.Request(
+            f"{self.base_url}{path_and_query}",
+            headers=self._headers({"Content-Type": "application/json"}),
+            data=raw,
+            method="POST",
+        )
+        with self._open(req, timeout=timeout) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+
+    # --- Continuity APIs ---
+    def continuity_status(self) -> Dict[str, Any]:
+        return self._api_get("/api/v1/continuity/status")
+
+    def continuity_clipboard_push(self, item: Dict[str, Any]) -> Dict[str, Any]:
+        return self._api_post("/api/v1/continuity/clipboard", item)
+
+    def continuity_clipboard_pull(self) -> Dict[str, Any]:
+        return self._api_get("/api/v1/continuity/clipboard")
+
+    def continuity_notifications(self) -> Dict[str, Any]:
+        return self._api_get("/api/v1/continuity/notifications")
+
+    def continuity_notification_action(self, key: str, action_index: int, reply_text: Optional[str] = None) -> Dict[str, Any]:
+        payload: Dict[str, Any] = {"key": key, "actionIndex": action_index}
+        if reply_text is not None:
+            payload["replyText"] = reply_text
+        return self._api_post("/api/v1/continuity/notifications/action", payload)
+
+    def continuity_notification_dismiss(self, key: str) -> Dict[str, Any]:
+        return self._api_post("/api/v1/continuity/notifications/dismiss", {"key": key})
+
+    def continuity_sms_threads(self, limit: int = 40) -> Dict[str, Any]:
+        return self._api_get(f"/api/v1/continuity/sms/threads?limit={limit}", timeout=12.0)
+
+    def continuity_sms_messages(self, thread_id: int, limit: int = 80) -> Dict[str, Any]:
+        return self._api_get(f"/api/v1/continuity/sms/messages?threadId={thread_id}&limit={limit}", timeout=12.0)
+
+    def continuity_sms_send(self, address: str, body: str) -> Dict[str, Any]:
+        return self._api_post("/api/v1/continuity/sms/send", {"address": address, "body": body})
+
+    def continuity_contacts(self, query: str = "", limit: int = 40) -> Dict[str, Any]:
+        qs = urllib.parse.urlencode({"q": query, "limit": str(limit)})
+        return self._api_get(f"/api/v1/continuity/contacts?{qs}", timeout=12.0)
+
+    def continuity_calls_log(self, limit: int = 40) -> Dict[str, Any]:
+        return self._api_get(f"/api/v1/continuity/calls/log?limit={limit}", timeout=12.0)
+
+    def continuity_call_action(self, action: str, number: str = "", message: str = "") -> Dict[str, Any]:
+        return self._api_post("/api/v1/continuity/calls/action", {"action": action, "number": number, "message": message})
+
+    def continuity_media_control(self, command: str) -> Dict[str, Any]:
+        return self._api_post("/api/v1/continuity/media/control", {"command": command})
+
+    def continuity_ring(self, active: bool = True, timeout: float = 6.0) -> Dict[str, Any]:
+        return self._api_post("/api/v1/continuity/ring", {"active": active}, timeout=timeout)
+
+    def continuity_handoff(self, url: str = "", text: str = "", title: str = "") -> Dict[str, Any]:
+        return self._api_post("/api/v1/continuity/handoff", {"url": url, "text": text, "title": title})
+
+    def continuity_camera_capture(self, mode: str = "photo", facing: str = "back") -> Dict[str, Any]:
+        return self._api_post("/api/v1/continuity/camera/capture", {"mode": mode, "facing": facing}, timeout=15.0)
+
+    def continuity_dnd(self, enabled: bool) -> Dict[str, Any]:
+        return self._api_post("/api/v1/continuity/dnd", {"enabled": enabled})
+
+    def continuity_s25_media(
+        self,
+        camera: bool = False,
+        mic: bool = False,
+        facing: str = "back",
+        torch: bool = False,
+        zoom: float = 1.0,
+        timeout: float = 12.0,
+    ) -> Dict[str, Any]:
+        return self._api_post(
+            "/api/v1/continuity/media-bridge",
+            {"camera": camera, "mic": mic, "facing": facing, "torch": torch, "zoom": zoom},
+            timeout=timeout,
+        )
+
+    def continuity_photos_recent(self, limit: int = 36) -> Dict[str, Any]:
+        return self._api_get(f"/api/v1/continuity/photos/recent?limit={limit}", timeout=15.0)
+
+    def continuity_note_push(self, origin: str, text: str) -> Dict[str, Any]:
+        return self._api_post("/api/v1/continuity/note", {"origin": origin, "text": text})
+
+    def download_file_bytes(self, remote_path: str) -> bytes:
+        qs = urllib.parse.urlencode({"path": remote_path})
+        req = urllib.request.Request(f"{self.base_url}/api/v1/file?{qs}", headers=self._headers(), method="GET")
+        with self._open(req, timeout=60.0) as resp:
+            return resp.read()

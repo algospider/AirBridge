@@ -1,8 +1,12 @@
 package com.algospider.airbridge
 
+import android.app.Activity
 import android.app.Application
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import com.algospider.airbridge.config.BridgeConfig
 import com.algospider.airbridge.config.BridgeState
 import com.algospider.airbridge.config.TransferEvent
@@ -10,6 +14,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import java.util.Collections
+import java.util.WeakHashMap
 import java.util.concurrent.atomic.AtomicLong
 
 class AirBridgeApp : Application() {
@@ -17,6 +23,19 @@ class AirBridgeApp : Application() {
         super.onCreate()
         instance = this
         createNotificationChannel()
+        registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
+            override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {
+                activeActivities.add(activity)
+            }
+            override fun onActivityDestroyed(activity: Activity) {
+                activeActivities.remove(activity)
+            }
+            override fun onActivityStarted(activity: Activity) {}
+            override fun onActivityResumed(activity: Activity) {}
+            override fun onActivityPaused(activity: Activity) {}
+            override fun onActivityStopped(activity: Activity) {}
+            override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) {}
+        })
         val token = BridgeConfig.getOrCreateToken(this)
         _state.update {
             it.copy(
@@ -50,8 +69,27 @@ class AirBridgeApp : Application() {
             private set
 
         private val eventSeq = AtomicLong(1L)
+        private val activeActivities: MutableSet<Activity> = Collections.newSetFromMap(WeakHashMap())
         private val _state = MutableStateFlow(BridgeState())
         val state: StateFlow<BridgeState> = _state.asStateFlow()
+
+        fun finishAllActivities() {
+            val finishBlock = Runnable {
+                for (act in activeActivities.toList()) {
+                    try {
+                        if (!act.isFinishing && !act.isDestroyed) {
+                            act.finishAndRemoveTask()
+                        }
+                    } catch (_: Throwable) {
+                    }
+                }
+            }
+            if (Looper.myLooper() == Looper.getMainLooper()) {
+                finishBlock.run()
+            } else {
+                Handler(Looper.getMainLooper()).post(finishBlock)
+            }
+        }
 
         fun updateState(transform: (BridgeState) -> BridgeState) {
             _state.update(transform)

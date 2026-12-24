@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import http.client
 import http.server
+import os
 import re
 import subprocess
 import sys
@@ -143,6 +144,8 @@ class WebDavProxyServer:
 
         class ReusableThreadingServer(http.server.ThreadingHTTPServer):
             allow_reuse_address = True
+            daemon_threads = True
+            block_on_close = False
 
             def handle_error(self, request, client_address) -> None:
                 exc = sys.exc_info()[1]
@@ -155,10 +158,14 @@ class WebDavProxyServer:
         self._thread.start()
 
     def stop(self) -> None:
-        if self._server:
-            self._server.shutdown()
-            self._server.server_close()
-            self._server = None
+        srv = self._server
+        self._server = None
+        if srv:
+            try:
+                srv.shutdown()
+                srv.server_close()
+            except Exception:
+                pass
 
 
 def is_mounted(mount_point: Path) -> bool:
@@ -173,11 +180,32 @@ def is_mounted(mount_point: Path) -> bool:
     return False
 
 
+def is_mount_healthy(mount_point: Path, timeout: float = 2.0) -> bool:
+    """Verify mount is present and its root vnode responds without stale ENOENT/hang."""
+    if not is_mounted(mount_point):
+        return False
+    ok = [False]
+
+    def _probe() -> None:
+        try:
+            os.listdir(str(mount_point))
+            ok[0] = True
+        except Exception:
+            ok[0] = False
+
+    t = threading.Thread(target=_probe, daemon=True)
+    t.start()
+    t.join(timeout=timeout)
+    return ok[0]
+
+
 def mount_finder(cfg: Dict[str, Any]) -> Tuple[bool, str]:
     mount_point = Path(cfg.get("mount_point", str(DEFAULT_MOUNT_POINT)))
-    mount_point.mkdir(parents=True, exist_ok=True)
     if is_mounted(mount_point):
-        return True, f"Already mounted at {mount_point}"
+        if is_mount_healthy(mount_point, timeout=1.5):
+            return True, f"Already mounted at {mount_point}"
+        unmount_finder(cfg)
+    mount_point.mkdir(parents=True, exist_ok=True)
 
     dav_port = int(cfg.get("dav_proxy_port", DEFAULT_DAV_PROXY_PORT))
     vol_name = cfg.get("device_name") or "Android Phone"

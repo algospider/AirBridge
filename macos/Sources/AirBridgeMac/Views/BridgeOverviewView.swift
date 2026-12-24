@@ -73,7 +73,11 @@ struct BridgeOverviewView: View {
                                         .foregroundStyle(ObsGlass.accent)
                                 }
                             } else {
-                                Text(vm.status?.paused == true ? "Stopped" : "Open AirBridge on your phone to connect...")
+                                Text(
+                                    vm.status?.paused == true
+                                    ? "Service stopped — click Start in header to resume."
+                                    : "Open AirBridge on your phone over Wi-Fi, or click Connect above."
+                                )
                                     .font(.system(size: 13))
                                     .foregroundStyle(ObsGlass.textSecondary)
                             }
@@ -121,6 +125,70 @@ struct BridgeOverviewView: View {
                             GlassActionButton(title: "Archive to Trash", icon: nil, primary: false) {
                                 vm.cleanupClutter()
                             }
+                        }
+                    }
+                }
+
+                // Continuity Quick Suite
+                GlassPanel {
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack {
+                            Label("Continuity Suite", systemImage: "sparkles.rectangle.stack")
+                                .font(.system(size: 14, weight: .semibold))
+                            Spacer()
+                            if let tel = vm.continuity.phoneTelemetry, tel.dndEnabled == true {
+                                Text("DND Active")
+                                    .font(.system(size: 11, weight: .medium))
+                                    .foregroundStyle(ObsGlass.paused)
+                            }
+                        }
+                        HStack(spacing: 8) {
+                            GlassActionButton(
+                                title: "Mirror S25",
+                                icon: "iphone.gen3.radiowaves.left.and.right",
+                                primary: true,
+                                disabled: vm.continuity.mirror?.mirrorReady == false
+                            ) {
+                                vm.launchMirror(mode: "display")
+                            }
+                            GlassActionButton(
+                                title: vm.isRingingPhone ? "Stop Ring" : "Ring S25",
+                                icon: "bell.and.waves.left.and.right",
+                                primary: false,
+                                disabled: vm.status?.phone == nil
+                            ) {
+                                vm.toggleRingPhone()
+                            }
+                            GlassActionButton(
+                                title: "Take Photo",
+                                icon: "camera",
+                                primary: false,
+                                disabled: vm.status?.phone == nil
+                            ) {
+                                vm.captureFromPhone(mode: "photo")
+                            }
+                            GlassActionButton(
+                                title: "Push Clipboard",
+                                icon: "doc.on.clipboard",
+                                primary: false,
+                                disabled: vm.status?.phone == nil
+                            ) {
+                                vm.sendCurrentMacClipboardNow()
+                            }
+                            GlassActionButton(
+                                title: "Handoff Tab",
+                                icon: "safari",
+                                primary: false,
+                                disabled: vm.status?.phone == nil
+                            ) {
+                                vm.handoffActiveBrowserTab()
+                            }
+                        }
+                        if let clip = vm.continuity.clipboard {
+                            Text("Latest Clipboard (\(clip.origin.uppercased())): \(clip.kind == "image" ? "[Image]" : clip.text)")
+                                .font(.system(size: 12))
+                                .foregroundStyle(ObsGlass.textSecondary)
+                                .lineLimit(1)
                         }
                     }
                 }

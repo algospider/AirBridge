@@ -22,14 +22,19 @@ struct HeaderAndTabs: View {
                         .font(.system(size: 12).monospacedDigit())
                         .foregroundStyle(ObsGlass.textSecondary)
                         .lineLimit(1)
+                        .truncationMode(.middle)
                 }
+                .layoutPriority(1)
 
-                Spacer()
+                Spacer(minLength: 8)
 
                 if let msg = vm.busyMessage {
                     Text(msg)
                         .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(ObsGlass.accent)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .frame(maxWidth: 220)
                         .padding(.horizontal, 10)
                         .padding(.vertical, 5)
                         .background(ObsGlass.surfaceElevated, in: Capsule())
@@ -38,6 +43,7 @@ struct HeaderAndTabs: View {
                 GlassActionButton(title: "Connect", icon: "link", primary: false) {
                     vm.showConnectSheet.toggle()
                 }
+                .fixedSize(horizontal: true, vertical: false)
                 GlassActionButton(
                     title: vm.status?.mounted == true ? "Open Finder" : "Mount ~/Phone",
                     icon: "externaldrive",
@@ -50,10 +56,12 @@ struct HeaderAndTabs: View {
                         vm.toggleMount()
                     }
                 }
+                .fixedSize(horizontal: true, vertical: false)
                 if vm.status?.mounted == true {
                     GlassActionButton(title: "Eject", icon: "eject", primary: false) {
                         vm.toggleMount()
                     }
+                    .fixedSize(horizontal: true, vertical: false)
                 }
                 GlassActionButton(
                     title: vm.status?.paused == true ? "Start" : "Stop",
@@ -62,6 +70,7 @@ struct HeaderAndTabs: View {
                 ) {
                     vm.togglePause()
                 }
+                .fixedSize(horizontal: true, vertical: false)
 
                 Button {
                     vm.shutdownAndQuit()
@@ -69,16 +78,17 @@ struct HeaderAndTabs: View {
                     HStack(spacing: 5) {
                         Image(systemName: "xmark")
                             .font(.system(size: 10, weight: .semibold))
-                        Text("Quit")
+                        Text(vm.isShuttingDown ? "Stopping..." : "Quit")
                             .font(.system(size: 12, weight: .medium))
                     }
-                    .foregroundStyle(ObsGlass.danger)
+                    .foregroundStyle(vm.isShuttingDown ? ObsGlass.textMuted : ObsGlass.danger)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 6)
                     .background(ObsGlass.dangerBg, in: Capsule())
                     .overlay(Capsule().strokeBorder(ObsGlass.danger.opacity(0.32), lineWidth: 1))
                 }
                 .buttonStyle(.plain)
+                .disabled(vm.isShuttingDown)
                 .help("Stop sync, unmount Finder, and quit cleanly (0% battery)")
             }
             .padding(.horizontal, 22)
@@ -88,17 +98,33 @@ struct HeaderAndTabs: View {
             HStack(spacing: 24) {
                 ForEach(AirTab.allCases, id: \.self) { tab in
                     let active = vm.selectedTab == tab
-                    VStack(spacing: 8) {
-                        Text(tab.rawValue)
-                            .font(.system(size: 13, weight: active ? .semibold : .regular))
-                            .foregroundStyle(active ? ObsGlass.accent : ObsGlass.textSecondary)
-                        Rectangle()
-                            .fill(active ? ObsGlass.accent : Color.clear)
-                            .frame(height: 2)
+                    Button {
+                        withAnimation(.easeOut(duration: 0.16)) {
+                            vm.selectedTab = tab
+                        }
+                    } label: {
+                        VStack(spacing: 8) {
+                            HStack(spacing: 5) {
+                                Text(tab.rawValue)
+                                    .font(.system(size: 13, weight: active ? .semibold : .regular))
+                                    .foregroundStyle(active ? ObsGlass.accent : ObsGlass.textSecondary)
+                                if tab == .continuity && !vm.continuity.notifications.isEmpty {
+                                    Text("\(vm.continuity.notifications.count)")
+                                        .font(.system(size: 10, weight: .bold).monospacedDigit())
+                                        .foregroundStyle(ObsGlass.accentText)
+                                        .padding(.horizontal, 5)
+                                        .padding(.vertical, 1)
+                                        .background(ObsGlass.accent, in: Capsule())
+                                }
+                            }
+                            Rectangle()
+                                .fill(active ? ObsGlass.accent : Color.clear)
+                                .frame(height: 2)
+                        }
+                        .fixedSize(horizontal: true, vertical: false)
+                        .contentShape(Rectangle())
                     }
-                    .fixedSize(horizontal: true, vertical: false)
-                    .contentShape(Rectangle())
-                    .onTapGesture { vm.selectedTab = tab }
+                    .buttonStyle(.plain)
                 }
                 Spacer()
             }
@@ -124,7 +150,7 @@ struct HeaderAndTabs: View {
 
     private var headerSubtitle: String {
         if let p = vm.status?.phone {
-            return "\(p.model) (\(p.ip):\(p.port))  <->  \(vm.status?.mac?.name ?? "Mac") (\(vm.status?.mac?.ip ?? "LAN"):\(vm.status?.mac?.port ?? 8788))"
+            return "\(p.model) (\(p.ip):\(p.port))  ↔  \(vm.status?.mac?.name ?? "Mac") (\(vm.status?.mac?.ip ?? "LAN"):\(vm.status?.mac?.port ?? 8788))"
         }
         return "Live dual Wi-Fi storage · Access Phone in ~/Phone & Mac in System Files"
     }

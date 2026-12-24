@@ -17,6 +17,7 @@ DEFAULT_SYNC_ROOT = Path.home() / "PhoneSync"
 DEFAULT_MAC_SHARE_ROOT = Path.home()
 DEFAULT_PHONE_PORT = 8787
 DEFAULT_MAC_SHARE_PORT = 8788
+DEFAULT_MAC_MEDIA_PORT = 8789
 DEFAULT_DAV_PROXY_PORT = 18787
 DEFAULT_UI_PORT = 8765
 ANDROID_PKG = "com.algospider.airbridge"
@@ -48,6 +49,7 @@ def default_config() -> Dict[str, Any]:
         "sync_root": str(DEFAULT_SYNC_ROOT),
         "mac_share_root": str(DEFAULT_MAC_SHARE_ROOT),
         "mac_share_port": DEFAULT_MAC_SHARE_PORT,
+        "mac_media_port": DEFAULT_MAC_MEDIA_PORT,
         "mac_share_enabled": True,
         "dav_proxy_port": DEFAULT_DAV_PROXY_PORT,
         "ui_port": DEFAULT_UI_PORT,
@@ -55,6 +57,16 @@ def default_config() -> Dict[str, Any]:
         "auto_sync_interval_sec": 30,
         "auto_mount_finder": True,
         "skip_nomedia": True,
+        "continuity": {
+            "clipboard_sync": True,
+            "notification_sync": True,
+            "sms_sync": True,
+            "call_sync": True,
+            "media_sync": True,
+            "handoff_auto_open": False,
+            "dnd_sync": False,
+            "muted_notification_packages": [],
+        },
         "folders": [
             {"id": "drop", "local": "Drop", "remote": "AirBridgeDrop", "mode": "two_way", "enabled": False},
             {"id": "college", "local": "College", "remote": "College", "mode": "two_way", "enabled": False},
@@ -76,7 +88,12 @@ def load_config() -> Dict[str, Any]:
         cfg = json.load(f)
     base = default_config()
     for k, v in base.items():
-        cfg.setdefault(k, v)
+        if isinstance(v, dict) and isinstance(cfg.get(k), dict):
+            merged = dict(v)
+            merged.update(cfg[k])
+            cfg[k] = merged
+        else:
+            cfg.setdefault(k, v)
     return cfg
 
 

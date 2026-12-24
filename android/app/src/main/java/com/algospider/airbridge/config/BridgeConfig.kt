@@ -123,6 +123,7 @@ object BridgeConfig {
                 val info = JSONObject(authConn.inputStream.bufferedReader().readText())
                 return basePeer.copy(
                     name = info.optString("name", basePeer.name).ifBlank { basePeer.name },
+                    mediaPort = info.optInt("mediaPort", 8789),
                     shareRoot = info.optString("shareRoot", "")
                 )
             } catch (_: Throwable) {
@@ -143,6 +144,7 @@ object BridgeConfig {
             .edit()
             .putString("mac_host", peer.host)
             .putInt("mac_port", peer.port)
+            .putInt("mac_media_port", peer.mediaPort)
             .putString("mac_name", peer.name)
             .putString("mac_root", peer.shareRoot)
             .apply()
@@ -153,6 +155,7 @@ object BridgeConfig {
         return MacPeerInfo(
             host = sp.getString("mac_host", "").orEmpty(),
             port = sp.getInt("mac_port", 8788),
+            mediaPort = sp.getInt("mac_media_port", 8789),
             name = sp.getString("mac_name", "Mac").orEmpty(),
             shareRoot = sp.getString("mac_root", "").orEmpty()
         )
