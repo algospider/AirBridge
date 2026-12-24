@@ -162,7 +162,7 @@ final class BridgeViewModel: ObservableObject {
 
     func refresh() {
         var req = URLRequest(url: baseURL.appendingPathComponent("api/status"))
-        req.timeoutInterval = 2.5
+        req.timeoutInterval = 4.0
         session.dataTask(with: req) { [weak self] data, _, _ in
             guard let self else { return }
             if let data, let decoded = try? JSONDecoder().decode(StatusResponseDTO.self, from: data) {

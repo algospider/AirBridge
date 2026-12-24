@@ -2,6 +2,11 @@
 
 All notable changes to **AirBridge** follow [Semantic Versioning](https://semver.org/).
 
+## [3.1.1] - 2026-12-24
+
+### Fixed
+- **Instant `/api/status` Polling When Phone Offline**: Stopped passive status checks from running blocking `adb connect` handshakes (`try_connect=False`) and tightened status probe timeouts so the macOS UI stays responsive (`Searching`) when Galaxy S25 is away from Wi-Fi.
+
 ## [3.1.0] - 2026-12-24
 
 ### Added

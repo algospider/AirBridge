@@ -125,7 +125,7 @@ def start_ui_server(dstate: DaemonState) -> http.server.ThreadingHTTPServer:
                     host_now = cfg.get("host", "").strip()
                     if host_now and cfg.get("token"):
                         try:
-                            pinfo = PhoneClient(host_now, int(cfg["port"]), cfg["token"]).info(timeout=2.2)
+                            pinfo = PhoneClient(host_now, int(cfg["port"]), cfg["token"]).info(timeout=0.9)
                         except Exception:
                             pinfo = None
                     if pinfo is None:

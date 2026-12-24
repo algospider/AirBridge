@@ -457,6 +457,22 @@ class ContinuityCoreTests(unittest.TestCase):
         self.assertEqual(sent[0], (42424, _sig.SIGTERM))
         self.assertEqual(sent[-1], (42424, _sig.SIGKILL))
 
+    def test_get_mirror_capabilities_does_not_block_with_adb_connect(self):
+        from unittest import mock
+
+        cmds = []
+
+        def fake_run(cmd, **kwargs):
+            cmds.append(cmd)
+            return mock.Mock(returncode=0, stdout="List of devices attached\n\n")
+
+        with mock.patch("airbridge_core.continuity._find_bin", return_value="/opt/homebrew/bin/adb"), \
+             mock.patch("airbridge_core.continuity.subprocess.run", side_effect=fake_run):
+            res = continuity.get_mirror_capabilities({"host": "192.0.2.50", "adb_serial": ""})
+
+        self.assertFalse(res["mirrorReady"])
+        self.assertFalse(any("connect" in c for c in cmds))
+
 
 if __name__ == "__main__":
     unittest.main()

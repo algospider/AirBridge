@@ -75,13 +75,13 @@ def _find_bin(name: str, extra_paths: Tuple[str, ...]) -> Optional[str]:
     return None
 
 
-def resolve_adb_serial(cfg: Dict[str, Any]) -> Optional[str]:
+def resolve_adb_serial(cfg: Dict[str, Any], try_connect: bool = True) -> Optional[str]:
     """Return a connected ADB serial matching the configured device or first active Android device."""
     adb_bin = _find_bin("adb", ("/opt/homebrew/bin/adb", "/usr/local/bin/adb"))
     if not adb_bin:
         return None
     try:
-        res = subprocess.run([adb_bin, "devices", "-l"], capture_output=True, text=True, timeout=3.0)
+        res = subprocess.run([adb_bin, "devices", "-l"], capture_output=True, text=True, timeout=1.2)
         lines = [ln.strip() for ln in res.stdout.splitlines()[1:] if ln.strip()]
         preferred_serial = (cfg.get("adb_serial") or "").strip()
         devices: List[Tuple[str, str]] = []
@@ -95,21 +95,21 @@ def resolve_adb_serial(cfg: Dict[str, Any]) -> Optional[str]:
                     return serial
         if devices:
             return devices[0][0]
-        # Fallback: try wireless tcpip port 5555 on known host if nothing connected
-        host = (cfg.get("host") or "").strip()
-        if host:
-            conn_res = subprocess.run([adb_bin, "connect", f"{host}:5555"], capture_output=True, text=True, timeout=2.5)
-            if "connected" in (conn_res.stdout or "").lower():
-                return f"{host}:5555"
+        if try_connect:
+            host = (cfg.get("host") or "").strip()
+            if host:
+                conn_res = subprocess.run([adb_bin, "connect", f"{host}:5555"], capture_output=True, text=True, timeout=2.0)
+                if "connected" in (conn_res.stdout or "").lower():
+                    return f"{host}:5555"
     except Exception:
         pass
     return None
 
 
-def get_mirror_capabilities(cfg: Dict[str, Any]) -> Dict[str, Any]:
+def get_mirror_capabilities(cfg: Dict[str, Any], try_connect: bool = False) -> Dict[str, Any]:
     adb_bin = _find_bin("adb", ("/opt/homebrew/bin/adb", "/usr/local/bin/adb"))
     scrcpy_bin = _find_bin("scrcpy", ("/opt/homebrew/bin/scrcpy", "/usr/local/bin/scrcpy"))
-    serial = resolve_adb_serial(cfg) if adb_bin else None
+    serial = resolve_adb_serial(cfg, try_connect=try_connect) if adb_bin else None
     return {
         "adbAvailable": bool(adb_bin),
         "scrcpyAvailable": bool(scrcpy_bin),
