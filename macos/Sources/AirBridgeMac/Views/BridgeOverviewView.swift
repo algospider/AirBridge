@@ -9,15 +9,54 @@ struct BridgeOverviewView: View {
                 if vm.showConnectSheet {
                     GlassPanel {
                         VStack(alignment: .leading, spacing: 10) {
-                            HStack {
-                                Text("Connect Phone Over Wi-Fi")
+                            HStack(spacing: 8) {
+                                Text("Connect Phone Over Wi-Fi (Zero USB)")
                                     .font(.system(size: 13, weight: .semibold))
+                                    .onAppear {
+                                        if vm.discoveredPhones.isEmpty && !vm.discoveringPhones {
+                                            vm.discoverPhonesOnWifi()
+                                        }
+                                    }
                                 Spacer()
-                                GlassActionButton(title: "Auto Discover", icon: "dot.radiowaves.left.and.right", primary: false) {
+                                GlassActionButton(
+                                    title: vm.discoveringPhones ? "Scanning..." : "Scan Wi-Fi",
+                                    icon: "dot.radiowaves.left.and.right",
+                                    primary: false,
+                                    disabled: vm.discoveringPhones
+                                ) {
+                                    vm.discoverPhonesOnWifi()
+                                }
+                                GlassActionButton(title: "Auto Connect", icon: "bolt.horizontal", primary: false) {
                                     vm.connectPhone(host: "", token: vm.connectTokenInput)
                                 }
                             }
-                            HStack(spacing: 10) {
+                            if !vm.discoveredPhones.isEmpty {
+                                ScrollView(.horizontal, showsIndicators: false) {
+                                    HStack(spacing: 8) {
+                                        ForEach(vm.discoveredPhones) { phone in
+                                            Button {
+                                                vm.connectHostInput = phone.host
+                                                vm.startWirelessPair(host: phone.host)
+                                            } label: {
+                                                HStack(spacing: 6) {
+                                                    Image(systemName: "iphone.radiowaves.left.and.right")
+                                                        .font(.system(size: 11))
+                                                        .foregroundStyle(ObsGlass.live)
+                                                    Text("\(phone.model) (\(phone.host))")
+                                                        .font(.system(size: 11, weight: .medium))
+                                                        .foregroundStyle(ObsGlass.textPrimary)
+                                                }
+                                                .padding(.horizontal, 10)
+                                                .padding(.vertical, 5)
+                                                .background(ObsGlass.surfaceElevated, in: Capsule())
+                                                .overlay(Capsule().strokeBorder(ObsGlass.hairline, lineWidth: 1))
+                                            }
+                                            .buttonStyle(.plain)
+                                        }
+                                    }
+                                }
+                            }
+                            HStack(spacing: 8) {
                                 TextField("Phone IP (e.g. 192.168.1.50)", text: $vm.connectHostInput)
                                     .textFieldStyle(.plain)
                                     .font(.system(size: 13, design: .monospaced))
@@ -25,16 +64,38 @@ struct BridgeOverviewView: View {
                                     .padding(.vertical, 7)
                                     .background(Color.black.opacity(0.32), in: RoundedRectangle(cornerRadius: 8))
                                     .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(ObsGlass.hairline, lineWidth: 1))
-                                SecureField("Pair token (optional if USB-paired)", text: $vm.connectTokenInput)
+                                SecureField("Token (auto-filled by Wireless Pair)", text: $vm.connectTokenInput)
                                     .textFieldStyle(.plain)
                                     .font(.system(size: 13, design: .monospaced))
                                     .padding(.horizontal, 10)
                                     .padding(.vertical, 7)
                                     .background(Color.black.opacity(0.32), in: RoundedRectangle(cornerRadius: 8))
                                     .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(ObsGlass.hairline, lineWidth: 1))
-                                GlassActionButton(title: "Connect", icon: "checkmark", primary: true) {
+                                GlassActionButton(title: "Pair Wirelessly", icon: "checkmark.shield.fill", primary: true) {
+                                    vm.startWirelessPair(host: vm.connectHostInput)
+                                }
+                                GlassActionButton(title: "Connect", icon: "checkmark", primary: false) {
                                     vm.connectPhone(host: vm.connectHostInput, token: vm.connectTokenInput)
                                 }
+                            }
+                            if let code = vm.wirelessPairCode {
+                                HStack(spacing: 10) {
+                                    Image(systemName: "key.radiowaves.forward.fill")
+                                        .foregroundStyle(ObsGlass.accent)
+                                    Text("Tap Approve on Galaxy S25 · Code:")
+                                        .font(.system(size: 12, weight: .medium))
+                                    Text(code)
+                                        .font(.system(size: 15, weight: .bold, design: .monospaced).monospacedDigit())
+                                        .foregroundStyle(ObsGlass.live)
+                                    Spacer()
+                                    GlassActionButton(title: "Cancel", icon: "xmark", primary: false) {
+                                        vm.cancelWirelessPair()
+                                    }
+                                }
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 8)
+                                .background(ObsGlass.surfaceElevated, in: RoundedRectangle(cornerRadius: 9))
+                                .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(ObsGlass.accent.opacity(0.45), lineWidth: 1))
                             }
                             if let fb = vm.connectFeedback {
                                 Text(fb)
@@ -147,9 +208,9 @@ struct BridgeOverviewView: View {
                                 title: "Mirror S25",
                                 icon: "iphone.gen3.radiowaves.left.and.right",
                                 primary: true,
-                                disabled: vm.continuity.mirror?.mirrorReady == false
+                                disabled: vm.status?.paused == true || vm.status?.phone == nil
                             ) {
-                                vm.launchMirror(mode: "display")
+                                vm.openWirelessMirror()
                             }
                             GlassActionButton(
                                 title: vm.isRingingPhone ? "Stop Ring" : "Ring S25",

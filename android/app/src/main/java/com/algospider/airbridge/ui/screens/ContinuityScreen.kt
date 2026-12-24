@@ -20,6 +20,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ScreenShare
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.automirrored.rounded.VolumeDown
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
@@ -72,6 +73,7 @@ import com.algospider.airbridge.continuity.ContinuityUiState
 import com.algospider.airbridge.continuity.MacCameraActivity
 import com.algospider.airbridge.continuity.MacRemoteDisplayActivity
 import com.algospider.airbridge.continuity.S25MediaService
+import com.algospider.airbridge.continuity.S25ScreenService
 import com.algospider.airbridge.ui.components.GlassActionPill
 import com.algospider.airbridge.ui.components.GlassHairline
 import com.algospider.airbridge.ui.components.GlassPanel
@@ -133,12 +135,15 @@ fun ContinuityScreen(
                                     fontSize = 12.sp
                                 )
                             }
-                            if (continuity.s25CameraStreaming || continuity.s25MicStreaming || continuity.macMicListening) {
+                            if (continuity.s25CameraStreaming || continuity.s25MicStreaming || continuity.macMicListening || continuity.s25ScreenStreaming) {
                                 GlassActionPill(
                                     label = "Stop Live",
                                     primary = false,
                                     icon = Icons.Rounded.StopCircle,
-                                    onClick = { S25MediaService.stopAll(context) }
+                                    onClick = {
+                                        S25MediaService.stopAll(context)
+                                        S25ScreenService.stop(context)
+                                    }
                                 )
                             }
                         }
@@ -261,7 +266,7 @@ fun ContinuityScreen(
                             )
                             ContinuityMiniAction(
                                 modifier = Modifier.weight(1f),
-                                icon = if (continuity.s25Torch) Icons.Rounded.FlashlightOn else Icons.Rounded.FlashlightOff,
+                                icon = Icons.Rounded.FlashlightOn.takeIf { continuity.s25Torch } ?: Icons.Rounded.FlashlightOff,
                                 label = if (continuity.s25Torch) "Flash On" else "Flash",
                                 enabled = macReady && continuity.s25CameraStreaming && continuity.s25CameraFacing == "back",
                                 active = continuity.s25Torch,
@@ -274,6 +279,23 @@ fun ContinuityScreen(
                                         torch = !continuity.s25Torch,
                                         zoom = continuity.s25Zoom
                                     )
+                                }
+                            )
+                        }
+
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            ContinuityMiniAction(
+                                modifier = Modifier.weight(1f),
+                                icon = Icons.AutoMirrored.Rounded.ScreenShare,
+                                label = if (continuity.s25ScreenStreaming) "S25 Screen: LIVE" else "Share S25 Screen (No USB)",
+                                enabled = macReady,
+                                active = continuity.s25ScreenStreaming,
+                                onClick = {
+                                    if (continuity.s25ScreenStreaming) {
+                                        S25ScreenService.stop(context)
+                                    } else {
+                                        S25ScreenService.promptStart(context)
+                                    }
                                 }
                             )
                         }

@@ -34,7 +34,7 @@ from .config import (
 )
 from .continuity import ContinuityHub, get_mirror_capabilities, launch_scrcpy, stop_scrcpy_processes
 from .db import SyncDatabase
-from .discovery import discover_phone_ip, get_outbound_ip_for, probe_host
+from .discovery import discover_phone_candidates, discover_phone_ip, get_outbound_ip_for, probe_host
 from .mac_share import MacShareServer, get_mac_storage_info, list_mac_directory, resolve_safe_mac_path
 from .sync_engine import run_sync
 from .webdav_proxy import WebDavProxyServer, is_mount_healthy, is_mounted, mount_finder, unmount_finder
@@ -248,6 +248,19 @@ def start_ui_server(dstate: DaemonState) -> http.server.ThreadingHTTPServer:
                     self._json(502, {"error": str(exc)})
                 return
 
+            if parsed.path == "/api/discover":
+                cfg = load_config()
+                self._json(200, {"ok": True, "phones": discover_phone_candidates(cfg)})
+                return
+
+            if parsed.path == "/api/continuity/status":
+                cfg = load_config()
+                try:
+                    self._json(200, PhoneClient(cfg["host"], int(cfg["port"]), cfg["token"]).continuity_status())
+                except Exception as exc:
+                    self._json(502, {"ok": False, "error": str(exc)})
+                return
+
             if parsed.path == "/api/continuity/mirror/status":
                 self._json(200, get_mirror_capabilities(load_config()))
                 return
@@ -362,6 +375,49 @@ def start_ui_server(dstate: DaemonState) -> http.server.ThreadingHTTPServer:
                     dstate.phone_info = pinfo
                 dstate.wake_event.set()
                 self._json(200, {"ok": True, "host": target_ip, "model": pinfo.get("model", "")})
+                return
+            if parsed.path == "/api/pair/start":
+                try:
+                    payload = json.loads(raw.decode("utf-8")) if raw else {}
+                    cfg = load_config()
+                    port = int(cfg["port"])
+                    target_ip = str(payload.get("host") or "").strip() or discover_phone_ip(cfg)
+                    if not target_ip:
+                        cands = discover_phone_candidates(cfg)
+                        target_ip = cands[0]["host"] if cands else ""
+                    if not target_ip:
+                        self._json(502, {"ok": False, "error": "No Galaxy S25 found on Wi-Fi. Open AirBridge on your phone first."})
+                        return
+                    import random
+                    code = f"{random.randint(100000, 999999)}"
+                    mac_name = str(payload.get("macName") or socket.gethostname().removesuffix(".local") or "Mac")
+                    res = PhoneClient(target_ip, port, "").pair_request(mac_name, code)
+                    self._json(200, {**res, "host": target_ip, "port": port, "code": code})
+                except Exception as exc:
+                    self._json(502, {"ok": False, "error": str(exc)})
+                return
+            if parsed.path == "/api/pair/poll":
+                try:
+                    payload = json.loads(raw.decode("utf-8")) if raw else {}
+                    cfg = load_config()
+                    host = str(payload.get("host") or "").strip()
+                    req_id = str(payload.get("requestId") or "").strip()
+                    if not host or not req_id:
+                        self._json(400, {"ok": False, "error": "Missing host or requestId"})
+                        return
+                    res = PhoneClient(host, int(cfg["port"]), "").pair_status(req_id)
+                    if res.get("approved") and res.get("token"):
+                        cfg["host"] = host
+                        cfg["token"] = str(res["token"])
+                        if res.get("model"):
+                            cfg["device_name"] = str(res["model"])
+                        save_config(cfg)
+                        with dstate.lock:
+                            dstate.paused = False
+                        dstate.wake_event.set()
+                    self._json(200, res)
+                except Exception as exc:
+                    self._json(502, {"ok": False, "error": str(exc)})
                 return
             if parsed.path == "/api/settings":
                 try:
@@ -635,6 +691,31 @@ def start_ui_server(dstate: DaemonState) -> http.server.ThreadingHTTPServer:
                     self._json(502, {"ok": False, "error": str(exc)})
                 return
 
+            if parsed.path == "/api/continuity/s25-screen/start":
+                try:
+                    _, client = _phone_client()
+                    self._json(200, client.continuity_screen_start())
+                except Exception as exc:
+                    self._json(502, {"ok": False, "error": str(exc)})
+                return
+
+            if parsed.path == "/api/continuity/s25-screen/stop":
+                try:
+                    _, client = _phone_client()
+                    self._json(200, client.continuity_screen_stop())
+                except Exception as exc:
+                    self._json(502, {"ok": False, "error": str(exc)})
+                return
+
+            if parsed.path == "/api/continuity/s25-screen/input":
+                try:
+                    payload = _parse_body()
+                    _, client = _phone_client()
+                    self._json(200, client.continuity_screen_input(payload))
+                except Exception as exc:
+                    self._json(502, {"ok": False, "error": str(exc)})
+                return
+
             if parsed.path == "/api/continuity/note":
                 try:
                     payload = _parse_body()
@@ -735,6 +816,11 @@ def _stop_remote_phone_media(cfg: Dict[str, Any]) -> None:
     try:
         client = PhoneClient(host, int(cfg.get("port", 8787)), token)
         client.continuity_ring(False, timeout=0.6)
+    except Exception:
+        pass
+    try:
+        client = PhoneClient(host, int(cfg.get("port", 8787)), token)
+        client.continuity_screen_stop(timeout=0.6)
     except Exception:
         pass
 

@@ -45,9 +45,9 @@ struct MenuBarPopoverView: View {
                     title: "Mirror S25",
                     icon: "iphone",
                     primary: true,
-                    disabled: vm.isShuttingDown || vm.status?.paused == true || vm.continuity.mirror?.mirrorReady == false
+                    disabled: phoneUnavailable
                 ) {
-                    vm.launchMirror(mode: "display")
+                    vm.openWirelessMirror()
                 }
                 GlassActionButton(
                     title: vm.isRingingPhone ? "Stop Ring" : "Ring S25",

@@ -223,6 +223,14 @@ class ContinuityHub:
         self._last_camera: Optional[Dict[str, Any]] = None
         self._phone_telemetry: Dict[str, Any] = {}
         self._last_battery_alert: str = ""
+        self._media_bridge_state: Dict[str, Any] = {
+            "s25CameraStreaming": False,
+            "s25MicStreaming": False,
+            "s25ScreenStreaming": False,
+            "facing": "back",
+            "torch": False,
+            "zoom": 1.0,
+        }
         self._shared_note: Dict[str, Any] = self.db.get_shared_note()
         history = self.db.recent_clipboard(limit=1)
         if history:
@@ -513,6 +521,12 @@ class ContinuityHub:
         self._broadcast("note", saved)
         return saved
 
+    def update_media_bridge(self, payload: Dict[str, Any]) -> Dict[str, Any]:
+        with self._lock:
+            self._media_bridge_state = dict(payload)
+        self._broadcast("media_bridge", dict(payload))
+        return dict(payload)
+
     def snapshot(self) -> Dict[str, Any]:
         with self._lock:
             notifs = sorted(
@@ -530,6 +544,7 @@ class ContinuityHub:
                 "lastHandoff": self._last_handoff,
                 "lastCameraCapture": self._last_camera,
                 "phoneTelemetry": dict(self._phone_telemetry),
+                "mediaBridgeState": dict(self._media_bridge_state),
                 "sharedNote": dict(self._shared_note),
                 "recentEvents": self.db.recent_continuity_events(limit=30),
             }

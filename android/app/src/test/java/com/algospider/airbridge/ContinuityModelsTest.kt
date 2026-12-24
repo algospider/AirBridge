@@ -53,6 +53,16 @@ class ContinuityModelsTest {
                 mutedPackages = setOf("com.spam.app")
             )
         )
+        assertFalse(
+            ContinuityModels.shouldMirrorNotification(
+                pkg = "com.snapchat.android",
+                ownPkg = "com.algospider.airbridge",
+                isGroupSummary = false,
+                hasMediaSession = false,
+                mutedPackages = emptySet(),
+                isOngoingBackground = true
+            )
+        )
     }
 
     @Test

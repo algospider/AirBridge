@@ -9,4 +9,6 @@
     <string name="widget_desc">Live wireless Mac sync, Wi-Fi bridge status, and storage readout.</string>
     <string name="shortcut_mac_drive_short">Mac Drive</string>
     <string name="shortcut_mac_drive_long">Open Mac Storage in System Files</string>
+    <string name="accessibility_service_label">AirBridge Touch Control</string>
+    <string name="accessibility_service_desc">Lets your paired Mac click, scroll, type, and navigate on this phone wirelessly over local Wi-Fi without USB debugging.</string>
 </resources>

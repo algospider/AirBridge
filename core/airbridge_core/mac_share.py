@@ -584,6 +584,10 @@ class MacShareServer:
                             )
                             self._send_json(200, {"ok": True, "note": saved_note})
                             return
+                        if ev_type == "media_bridge":
+                            saved_mb = hub.update_media_bridge(payload)
+                            self._send_json(200, {"ok": True, "mediaBridgeState": saved_mb})
+                            return
                         self._send_json(400, {"error": f"Unknown continuity event: {ev_type}"})
                         return
                     except ValueError as exc:

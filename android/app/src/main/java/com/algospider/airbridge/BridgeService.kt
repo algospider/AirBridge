@@ -12,6 +12,7 @@ import com.algospider.airbridge.continuity.ClipboardRelayActivity
 import com.algospider.airbridge.continuity.ContinuityHub
 import com.algospider.airbridge.continuity.RingAlarmActivity
 import com.algospider.airbridge.continuity.S25MediaService
+import com.algospider.airbridge.continuity.S25ScreenService
 import com.algospider.airbridge.continuity.SmsBridge
 import com.algospider.airbridge.net.BridgeServer
 import com.algospider.airbridge.saf.MacDocumentsProvider
@@ -49,6 +50,7 @@ class BridgeService : Service() {
                 val quitApp = intent.action == ACTION_STOP_AND_QUIT
                 BridgeConfig.setWasRunning(this, false)
                 S25MediaService.stopAll(this)
+                S25ScreenService.stop(this)
                 RingAlarmActivity.stopRing(this)
                 teardownBridgeResources(clearAllNotifications = quitApp)
                 stopForeground(STOP_FOREGROUND_REMOVE)
@@ -338,6 +340,7 @@ class BridgeService : Service() {
 
     override fun onDestroy() {
         S25MediaService.stopAll(this)
+        S25ScreenService.stop(this)
         RingAlarmActivity.stopRing(this)
         teardownBridgeResources(clearAllNotifications = false)
         super.onDestroy()
@@ -359,6 +362,7 @@ class BridgeService : Service() {
         fun stop(context: Context) {
             BridgeConfig.setWasRunning(context, false)
             S25MediaService.stopAll(context)
+            S25ScreenService.stop(context)
             RingAlarmActivity.stopRing(context)
             try {
                 context.stopService(Intent(context, BridgeService::class.java))

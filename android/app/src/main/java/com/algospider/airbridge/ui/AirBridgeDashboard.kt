@@ -54,6 +54,7 @@ fun AirBridgeDashboard(
     onRefreshStats: () -> Unit,
     onPickFileForMacUpload: ((Uri) -> Unit) -> Unit,
     onRequestNotificationAccess: () -> Unit,
+    onRequestAccessibilityControl: () -> Unit,
     onRequestRuntimeContinuityPerms: () -> Unit,
     onRequestDndPolicyAccess: () -> Unit,
     onOpenImeSettings: () -> Unit
@@ -176,6 +177,7 @@ fun AirBridgeDashboard(
                     onOpenSystemFiles = onOpenSystemFiles,
                     onToggleAutoStart = onToggleAutoStart,
                     onRequestNotificationAccess = onRequestNotificationAccess,
+                    onRequestAccessibilityControl = onRequestAccessibilityControl,
                     onRequestRuntimeContinuityPerms = onRequestRuntimeContinuityPerms,
                     onRequestDndPolicyAccess = onRequestDndPolicyAccess,
                     onOpenImeSettings = onOpenImeSettings

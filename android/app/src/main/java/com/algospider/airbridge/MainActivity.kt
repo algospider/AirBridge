@@ -122,6 +122,17 @@ class MainActivity : ComponentActivity() {
                         } catch (_: Throwable) {
                         }
                     },
+                    onRequestAccessibilityControl = {
+                        try {
+                            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                            Toast.makeText(
+                                this,
+                                "Enable AirBridge Touch Control in Installed apps (if blocked on Samsung, allow Restricted settings in App Info)",
+                                Toast.LENGTH_LONG
+                            ).show()
+                        } catch (_: Throwable) {
+                        }
+                    },
                     onRequestRuntimeContinuityPerms = {
                         continuityPermsLauncher.launch(
                             arrayOf(

@@ -699,6 +699,11 @@ final class MacMediaHostServer: @unchecked Sendable {
     private let extendScreenSession = MacScreenCaptureSession(isExtendMode: true)
     private let cameraSession = MacCameraCaptureSession()
     private let micSession = MacMicCaptureSession()
+    private let phoneCamBroadcaster = FrameBroadcaster()
+    private let phoneCamTimestampLock = NSLock()
+    private var lastRealPhoneFrameAt: CFAbsoluteTime = 0
+    private lazy var placeholderSlateJpeg: Data = Self.renderPlaceholderJpeg(text: "AirBridge · Galaxy S25 Camera")
+    var onLoopbackCameraRequested: (() -> Void)?
     private let acceptQueue = DispatchQueue(label: "com.algospider.airbridge.mediahost.accept")
     private let clientQueue = DispatchQueue(label: "com.algospider.airbridge.mediahost.clients", attributes: .concurrent)
     private let fdLock = NSLock()
@@ -800,6 +805,21 @@ final class MacMediaHostServer: @unchecked Sendable {
         extendScreenSession.forceStop()
         cameraSession.forceStop()
         micSession.forceStop()
+        phoneCamBroadcaster.reset()
+    }
+
+    func publishPhoneCameraFrame(_ jpegData: Data) {
+        phoneCamTimestampLock.lock()
+        lastRealPhoneFrameAt = CFAbsoluteTimeGetCurrent()
+        phoneCamTimestampLock.unlock()
+        phoneCamBroadcaster.publish(jpegData)
+    }
+
+    private func secondsSinceLastPhoneFrame() -> TimeInterval {
+        phoneCamTimestampLock.lock()
+        let dt = CFAbsoluteTimeGetCurrent() - lastRealPhoneFrameAt
+        phoneCamTimestampLock.unlock()
+        return dt
     }
 
     private func loadPairingConfig() -> (token: String, phoneHost: String, phonePort: Int) {
@@ -843,7 +863,7 @@ final class MacMediaHostServer: @unchecked Sendable {
         let cfg = loadPairingConfig()
         let hdrTok = headers["x-airbridge-token"] ?? ""
         if path == "/phone-cam.mjpg" && isLoopback {
-            relayPhoneCameraToLoopback(fd, phoneHost: cfg.phoneHost, phonePort: cfg.phonePort, token: cfg.token)
+            relayPhoneCameraToLoopback(fd)
             return
         }
 
@@ -1024,37 +1044,79 @@ final class MacMediaHostServer: @unchecked Sendable {
         }
     }
 
-    private func relayPhoneCameraToLoopback(_ fd: Int32, phoneHost: String, phonePort: Int, token: String) {
-        guard !phoneHost.isEmpty, !token.isEmpty else {
-            sendJson(fd, status: 503, obj: ["error": "Phone offline"])
-            return
+    private func relayPhoneCameraToLoopback(_ fd: Int32) {
+        let hdr = "HTTP/1.1 200 OK\r\nContent-Type: multipart/x-mixed-replace; boundary=airbridgeframe\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n"
+        guard writeAll(fd, Data(hdr.utf8)) else { return }
+
+        if let cb = onLoopbackCameraRequested {
+            DispatchQueue.main.async { cb() }
         }
-        let s = Darwin.socket(AF_INET, SOCK_STREAM, 0)
-        guard s >= 0 else { return }
-        registerFd(s)
-        defer { closeTrackedFd(s) }
-        var addr = sockaddr_in()
-        addr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
-        addr.sin_family = sa_family_t(AF_INET)
-        addr.sin_port = UInt16(phonePort).bigEndian
-        guard inet_pton(AF_INET, phoneHost, &addr.sin_addr) == 1 else { return }
-        let ok = withUnsafePointer(to: &addr) {
-            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
-                Darwin.connect(s, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) == 0
+
+        _ = phoneCamBroadcaster.addSubscriber()
+        defer { _ = phoneCamBroadcaster.removeSubscriber() }
+
+        func sendJpeg(_ frame: Data) -> Bool {
+            let partHdr = "--airbridgeframe\r\nContent-Type: image/jpeg\r\nContent-Length: \(frame.count)\r\n\r\n"
+            return writeAll(fd, Data(partHdr.utf8)) && writeAll(fd, frame) && writeAll(fd, Data("\r\n".utf8))
+        }
+
+        var lastSeq: UInt64 = 0
+        if secondsSinceLastPhoneFrame() > 1.5 {
+            if !sendJpeg(placeholderSlateJpeg) { return }
+        }
+
+        while running {
+            let (seq, frame) = phoneCamBroadcaster.waitNextFrame(after: lastSeq, timeout: 0.45)
+            if let frame, seq != lastSeq {
+                lastSeq = seq
+                if !sendJpeg(frame) { break }
+            } else if secondsSinceLastPhoneFrame() > 1.5 {
+                // Keep OBS / browser FFmpeg demuxer warm without timeout errors
+                if !sendJpeg(placeholderSlateJpeg) { break }
             }
         }
-        guard ok else {
-            sendJson(fd, status: 502, obj: ["error": "Phone stream unreachable"])
-            return
+    }
+
+    private static func renderPlaceholderJpeg(text: String) -> Data {
+        let w = 1280
+        let h = 720
+        let cs = CGColorSpaceCreateDeviceRGB()
+        guard let ctx = CGContext(
+            data: nil,
+            width: w,
+            height: h,
+            bitsPerComponent: 8,
+            bytesPerRow: w * 4,
+            space: cs,
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ) else {
+            return Data()
         }
-        let req = "GET /api/v1/continuity/camera/stream HTTP/1.1\r\nHost: \(phoneHost):\(phonePort)\r\nX-AirBridge-Token: \(token)\r\nConnection: close\r\n\r\n"
-        guard writeAll(s, Data(req.utf8)) else { return }
-        var buf = [UInt8](repeating: 0, count: 32 * 1024)
-        while running {
-            let n = Darwin.recv(s, &buf, buf.count, 0)
-            if n <= 0 { break }
-            if !writeAll(fd, Data(bytes: buf, count: n)) { break }
-        }
+        ctx.setFillColor(red: 0.035, green: 0.055, blue: 0.085, alpha: 1.0)
+        ctx.fill(CGRect(x: 0, y: 0, width: w, height: h))
+        ctx.setFillColor(red: 0.486, green: 0.776, blue: 0.973, alpha: 0.14)
+        ctx.fillEllipse(in: CGRect(x: 420, y: 140, width: 440, height: 440))
+
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: false)
+        let titleAttr: [NSAttributedString.Key: Any] = [
+            .font: NSFont.systemFont(ofSize: 34, weight: .semibold),
+            .foregroundColor: NSColor(red: 0.95, green: 0.97, blue: 0.99, alpha: 1.0)
+        ]
+        let subAttr: [NSAttributedString.Key: Any] = [
+            .font: NSFont.systemFont(ofSize: 20, weight: .regular),
+            .foregroundColor: NSColor(red: 0.62, green: 0.71, blue: 0.80, alpha: 1.0)
+        ]
+        let titleStr = NSAttributedString(string: text, attributes: titleAttr)
+        let subStr = NSAttributedString(string: "Tap Allow Stream on Galaxy S25 or click Use S25 Cam", attributes: subAttr)
+        let tSz = titleStr.size()
+        let sSz = subStr.size()
+        titleStr.draw(at: NSPoint(x: (CGFloat(w) - tSz.width) / 2, y: CGFloat(h) / 2 + 10))
+        subStr.draw(at: NSPoint(x: (CGFloat(w) - sSz.width) / 2, y: CGFloat(h) / 2 - 30))
+        NSGraphicsContext.restoreGraphicsState()
+
+        guard let cg = ctx.makeImage() else { return Data() }
+        return NSBitmapImageRep(cgImage: cg).representation(using: .jpeg, properties: [.compressionFactor: 0.75]) ?? Data()
     }
 
     private func readHttpRequest(_ fd: Int32) -> (String, String, [String: String], Data)? {

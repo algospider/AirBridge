@@ -44,10 +44,41 @@ enum ObsAndAudioBridge {
         }
     }
 
+    static func isAirBridgeObsRunning() -> Bool {
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: "/usr/bin/pgrep")
+        proc.arguments = ["-f", "--collection \(sceneCollectionName)"]
+        proc.standardOutput = FileHandle.nullDevice
+        proc.standardError = FileHandle.nullDevice
+        return (try? proc.run()) != nil && {
+            proc.waitUntilExit()
+            return proc.terminationStatus == 0
+        }()
+    }
+
+    static func stopAirBridgeObs() {
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: "/usr/bin/pkill")
+        proc.arguments = ["-TERM", "-f", "--collection \(sceneCollectionName)"]
+        proc.standardOutput = FileHandle.nullDevice
+        proc.standardError = FileHandle.nullDevice
+        try? proc.run()
+        proc.waitUntilExit()
+    }
+
     static func launchObsVirtualCam(feedUrl: String = "http://127.0.0.1:8789/phone-cam.mjpg") -> (ok: Bool, message: String) {
         guard FileManager.default.isExecutableFile(atPath: obsExecutable) else {
             return (false, "OBS.app not found in /Applications")
         }
+
+        let extState = obsExtensionStatus()
+        if extState == .waitingForUser {
+            openCameraExtensionsSettings()
+            return (false, "Enable 'OBS Virtual Camera' once in System Settings -> Camera Extensions")
+        }
+
+        // Stop any stale AirBridge OBS helper first so settings & virtual cam start cleanly
+        stopAirBridgeObs()
 
         let scenesDir = FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("Library/Application Support/obs-studio/basic/scenes", isDirectory: true)
@@ -67,10 +98,12 @@ enum ObsAndAudioBridge {
                     "settings": [
                         "is_local_file": false,
                         "input": feedUrl,
-                        "buffering_mb": 1,
+                        "input_format": "mpjpeg",
+                        "buffering_mb": 0,
                         "hw_decode": true,
                         "reconnect_delay_sec": 1,
                         "restart_on_activate": true,
+                        "clear_on_media_end": false,
                         "close_when_inactive": false
                     ],
                     "enabled": true,
@@ -124,12 +157,19 @@ enum ObsAndAudioBridge {
 
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: obsExecutable)
-        proc.arguments = ["--collection", sceneCollectionName, "--startvirtualcam", "--minimize-to-tray"]
+        proc.arguments = [
+            "--multi",
+            "--collection", sceneCollectionName,
+            "--startvirtualcam",
+            "--minimize-to-tray",
+            "--disable-shutdown-check",
+            "--disable-missing-files-check"
+        ]
         proc.standardOutput = FileHandle.nullDevice
         proc.standardError = FileHandle.nullDevice
         do {
             try proc.run()
-            return (true, "Launched OBS Virtual Camera streaming Galaxy S25 feed")
+            return (true, "External Camera active — select 'OBS Virtual Camera' in Zoom, Meet, Chrome, FaceTime or Photo Booth")
         } catch {
             return (false, "Failed starting OBS: \(error.localizedDescription)")
         }
@@ -144,13 +184,21 @@ enum ObsAndAudioBridge {
     }
 
     static func openBlackHoleInstallerInTerminal() {
+        let airDir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".airbridge", isDirectory: true)
+        try? FileManager.default.createDirectory(at: airDir, withIntermediateDirectories: true)
+        let cmdUrl = airDir.appendingPathComponent("install-virtual-mic.command")
         let script = """
-        tell application "Terminal"
-            activate
-            do script "brew install --cask blackhole-2ch"
-        end tell
+        #!/usr/bin/env bash
+        set -e
+        echo "Installing BlackHole 2ch virtual microphone bus for AirBridge..."
+        brew install --cask blackhole-2ch
+        echo "Reloading CoreAudio so apps detect BlackHole 2ch immediately..."
+        sudo killall coreaudiod || true
+        echo "Done! Return to AirBridge and click Route -> BlackHole 2ch."
+        read -n 1 -s -r -p "Press any key to close..."
         """
-        var err: NSDictionary?
-        NSAppleScript(source: script)?.executeAndReturnError(&err)
+        try? script.write(to: cmdUrl, atomically: true, encoding: .utf8)
+        try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: cmdUrl.path)
+        NSWorkspace.shared.open(cmdUrl)
     }
 }

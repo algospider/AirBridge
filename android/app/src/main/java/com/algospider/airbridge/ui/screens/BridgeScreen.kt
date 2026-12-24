@@ -69,6 +69,7 @@ fun BridgeScreen(
     onOpenSystemFiles: () -> Unit,
     onToggleAutoStart: (Boolean) -> Unit,
     onRequestNotificationAccess: () -> Unit,
+    onRequestAccessibilityControl: () -> Unit,
     onRequestRuntimeContinuityPerms: () -> Unit,
     onRequestDndPolicyAccess: () -> Unit,
     onOpenImeSettings: () -> Unit
@@ -310,6 +311,8 @@ fun BridgeScreen(
         item {
             SectionTitle("Continuity permissions")
             PermissionStatusRow("Notification mirroring & media", permissions.notificationAccess, onRequestNotificationAccess)
+            GlassHairline(Modifier.padding(horizontal = 20.dp))
+            PermissionStatusRow("Wireless touch control (No USB needed)", permissions.accessibilityControl, onRequestAccessibilityControl)
             GlassHairline(Modifier.padding(horizontal = 20.dp))
             PermissionStatusRow(
                 "SMS, Contacts, Calls, Camera & Mic",

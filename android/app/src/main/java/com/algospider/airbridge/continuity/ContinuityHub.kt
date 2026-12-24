@@ -56,6 +56,7 @@ object ContinuityHub {
             ContextCompat.checkSelfPermission(context, Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED
         val hasCamera = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
         val hasMic = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        val hasAccessibility = AirBridgeControlService.isConnected
         val nm = context.getSystemService(NotificationManager::class.java)
         val hasDnd = nm?.isNotificationPolicyAccessGranted == true
         val imm = context.getSystemService(InputMethodManager::class.java)
@@ -70,6 +71,7 @@ object ContinuityHub {
                     phoneAndCallsAccess = hasPhone,
                     cameraAccess = hasCamera,
                     micAccess = hasMic,
+                    accessibilityControl = hasAccessibility,
                     dndPolicyAccess = hasDnd,
                     clipboardImeEnabled = imeEnabled
                 )

@@ -84,6 +84,7 @@ data class ContinuityPermissionStatus(
     val phoneAndCallsAccess: Boolean = false,
     val cameraAccess: Boolean = false,
     val micAccess: Boolean = false,
+    val accessibilityControl: Boolean = false,
     val dndPolicyAccess: Boolean = false,
     val clipboardImeEnabled: Boolean = false
 )
@@ -96,6 +97,7 @@ data class ContinuityUiState(
     val ringingActive: Boolean = false,
     val s25CameraStreaming: Boolean = false,
     val s25MicStreaming: Boolean = false,
+    val s25ScreenStreaming: Boolean = false,
     val s25CameraFacing: String = "back",
     val s25Torch: Boolean = false,
     val s25Zoom: Float = 1.0f,
@@ -134,10 +136,11 @@ object ContinuityModels {
         ownPkg: String,
         isGroupSummary: Boolean,
         hasMediaSession: Boolean,
-        mutedPackages: Set<String>
+        mutedPackages: Set<String>,
+        isOngoingBackground: Boolean = false
     ): Boolean {
         if (pkg.isBlank() || pkg == ownPkg) return false
-        if (isGroupSummary || hasMediaSession) return false
+        if (isGroupSummary || hasMediaSession || isOngoingBackground) return false
         if (pkg in mutedPackages) return false
         return true
     }

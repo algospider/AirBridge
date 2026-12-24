@@ -274,26 +274,27 @@ struct ContinuityHubView: View {
                                 Rectangle().fill(ObsGlass.divider).frame(height: 1)
 
                                 HStack(spacing: 8) {
+                                    let phoneDisconnected = vm.status?.paused == true || vm.status?.phone == nil
                                     GlassActionButton(
-                                        title: "Mirror S25 Screen",
+                                        title: "Mirror S25 + Touch",
                                         icon: "iphone.gen3.radiowaves.left.and.right",
                                         primary: true,
-                                        disabled: vm.continuity.mirror?.mirrorReady == false
+                                        disabled: phoneDisconnected
                                     ) {
-                                        vm.launchMirror(mode: "display")
+                                        vm.openWirelessMirror()
                                     }
                                     GlassActionButton(
-                                        title: "Webcam Window",
+                                        title: vm.s25CameraRequested ? "Stop S25 Webcam" : "S25 Webcam",
                                         icon: "video",
                                         primary: false,
-                                        disabled: vm.continuity.mirror?.mirrorReady == false
+                                        disabled: phoneDisconnected
                                     ) {
-                                        vm.launchMirror(mode: "camera", facing: "back")
+                                        vm.toggleS25Camera()
                                     }
-                                    GlassActionButton(title: "Take Photo", icon: "camera", primary: false) {
+                                    GlassActionButton(title: "Take Photo", icon: "camera", primary: false, disabled: phoneDisconnected) {
                                         vm.captureFromPhone(mode: "photo")
                                     }
-                                    GlassActionButton(title: "Scan Doc", icon: "doc.viewfinder", primary: false) {
+                                    GlassActionButton(title: "Scan Doc", icon: "doc.viewfinder", primary: false, disabled: phoneDisconnected) {
                                         vm.captureFromPhone(mode: "document")
                                     }
                                 }
@@ -301,8 +302,8 @@ struct ContinuityHubView: View {
                                     Text(fb)
                                         .font(.system(size: 11))
                                         .foregroundStyle(ObsGlass.paused)
-                                } else if vm.continuity.mirror?.mirrorReady == false {
-                                    Text("Mirror/Webcam uses wireless ADB + scrcpy; Take Photo / Scan Doc works over Wi-Fi directly.")
+                                } else {
+                                    Text("Screen Mirror, Touch Control, Camera & Mic all run over Wi-Fi — no USB debugging required.")
                                         .font(.system(size: 11))
                                         .foregroundStyle(ObsGlass.textMuted)
                                 }
@@ -436,21 +437,39 @@ private struct CrossDeviceMediaStudioPanel: View {
                     GlassIconButton(systemName: "arrow.clockwise", label: "Refresh hardware permissions") { vm.refreshMacMediaPerms() }
                 }
 
-                // Mac Host Permissions Strip (for S25 controlling Mac screen / viewing Mac cam / hearing Mac mic)
-                HStack(spacing: 8) {
-                    MacPermPill(title: "Mac Screen Share", granted: vm.macMediaPerms.screenRecording) {
-                        MacMediaPermissionHelper.requestScreenRecording()
+                // Mac Host & System-Wide Virtual Hardware Readiness
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        MacPermPill(title: "Mac Screen Share", granted: vm.macMediaPerms.screenRecording) {
+                            MacMediaPermissionHelper.requestScreenRecording()
+                        }
+                        MacPermPill(title: "Touch Control", granted: vm.macMediaPerms.accessibility) {
+                            MacMediaPermissionHelper.requestAccessibility()
+                        }
+                        MacPermPill(title: "Mac Camera", granted: vm.macMediaPerms.camera) {
+                            MacMediaPermissionHelper.requestCamera()
+                        }
+                        MacPermPill(title: "Mac Mic", granted: vm.macMediaPerms.microphone) {
+                            MacMediaPermissionHelper.requestMicrophone()
+                        }
+                        MacPermPill(
+                            title: vm.obsCamState == .ready ? "External Cam Ready" : "Approve OBS Cam Ext",
+                            granted: vm.obsCamState == .ready
+                        ) {
+                            if vm.obsCamState == .ready {
+                                vm.refreshMacMediaPerms()
+                            } else {
+                                ObsAndAudioBridge.openCameraExtensionsSettings()
+                            }
+                        }
+                        let virtualMicReady = ObsAndAudioBridge.findVirtualMicBus(in: phoneMedia.outputDevices) != nil
+                        MacPermPill(
+                            title: virtualMicReady ? "Virtual Mic Ready" : "Install Virtual Mic",
+                            granted: virtualMicReady
+                        ) {
+                            vm.routeS25MicToVirtualBus()
+                        }
                     }
-                    MacPermPill(title: "Touch Control", granted: vm.macMediaPerms.accessibility) {
-                        MacMediaPermissionHelper.requestAccessibility()
-                    }
-                    MacPermPill(title: "Mac Camera", granted: vm.macMediaPerms.camera) {
-                        MacMediaPermissionHelper.requestCamera()
-                    }
-                    MacPermPill(title: "Mac Mic", granted: vm.macMediaPerms.microphone) {
-                        MacMediaPermissionHelper.requestMicrophone()
-                    }
-                    Spacer()
                 }
 
                 Rectangle().fill(ObsGlass.divider).frame(height: 1)
@@ -585,10 +604,14 @@ private struct CrossDeviceMediaStudioPanel: View {
                             .foregroundStyle(ObsGlass.textSecondary)
 
                         HStack(spacing: 8) {
-                            GlassActionButton(title: "OBS Virtual Cam", icon: "web.camera", primary: false) {
-                                vm.launchObsExternalCam()
+                            GlassActionButton(
+                                title: vm.obsVirtualCamRunning ? "Stop External Cam" : "Use Everywhere (OBS Cam)",
+                                icon: vm.obsVirtualCamRunning ? "stop.circle.fill" : "web.camera",
+                                primary: vm.obsCamState == .ready && !vm.obsVirtualCamRunning
+                            ) {
+                                vm.toggleObsExternalCam()
                             }
-                            if vm.obsCamState == .waitingForUser {
+                            if vm.obsCamState == .waitingForUser || vm.obsCamState == .extensionUnknown {
                                 GlassActionButton(title: "Approve OBS Ext", icon: "exclamationmark.shield.fill", primary: false) {
                                     ObsAndAudioBridge.openCameraExtensionsSettings()
                                 }
@@ -599,21 +622,23 @@ private struct CrossDeviceMediaStudioPanel: View {
                         }
 
                         HStack(spacing: 8) {
+                            let phoneDisconnected = vm.status?.paused == true || vm.status?.phone == nil
                             GlassActionButton(
-                                title: "Mirror S25 + Touch",
+                                title: "Mirror S25 + Touch (Wi-Fi)",
                                 icon: "iphone.gen3.radiowaves.left.and.right",
                                 primary: true,
-                                disabled: vm.continuity.mirror?.mirrorReady == false
+                                disabled: phoneDisconnected
                             ) {
-                                vm.launchMirror(mode: "display")
+                                vm.openWirelessMirror()
                             }
-                            GlassActionButton(
-                                title: "S25 Screen Off Mirror",
-                                icon: "moon.fill",
-                                primary: false,
-                                disabled: vm.continuity.mirror?.mirrorReady == false
-                            ) {
-                                vm.launchMirror(mode: "display", turnScreenOff: true)
+                            if vm.continuity.mirror?.mirrorReady == true {
+                                GlassActionButton(
+                                    title: "ADB Screen-Off",
+                                    icon: "moon.fill",
+                                    primary: false
+                                ) {
+                                    vm.launchMirror(mode: "display", turnScreenOff: true)
+                                }
                             }
                         }
 

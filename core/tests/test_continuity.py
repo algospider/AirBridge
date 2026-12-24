@@ -473,6 +473,90 @@ class ContinuityCoreTests(unittest.TestCase):
         self.assertFalse(res["mirrorReady"])
         self.assertFalse(any("connect" in c for c in cmds))
 
+    def test_wireless_pair_and_s25_screen_controls_forward_without_adb(self):
+        import http.server
+        from airbridge_core import daemon
+
+        seen = []
+
+        class FakePhone(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_POST(self):
+                length = int(self.headers.get("Content-Length", "0"))
+                body = json.loads(self.rfile.read(length).decode("utf-8")) if length else {}
+                seen.append(("POST", self.path, body))
+                if self.path == "/api/v1/pair/request":
+                    out = json.dumps({"ok": True, "requestId": "pair-1", "code": body["code"], "model": "SM-S931W"}).encode("utf-8")
+                else:
+                    out = json.dumps({"ok": True}).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(out)))
+                self.end_headers()
+                self.wfile.write(out)
+
+            def do_GET(self):
+                seen.append(("GET", self.path, {}))
+                if self.path.startswith("/api/v1/pair/status"):
+                    out = json.dumps({"ok": True, "status": "approved", "approved": True, "token": "new-tok-999", "model": "SM-S931W"}).encode("utf-8")
+                else:
+                    out = json.dumps({"ok": True}).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(out)))
+                self.end_headers()
+                self.wfile.write(out)
+
+        phone_srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), FakePhone)
+        phone_port = phone_srv.server_address[1]
+        threading.Thread(target=phone_srv.serve_forever, daemon=True).start()
+
+        with tempfile.TemporaryDirectory() as td:
+            td_path = Path(td)
+            db = SyncDatabase(td_path / "sync.db")
+            with socket.socket() as s:
+                s.bind(("127.0.0.1", 0))
+                ui_port = s.getsockname()[1]
+            cfg = {**config.default_config(), "host": "127.0.0.1", "port": phone_port, "token": "", "ui_port": ui_port, "mac_share_root": str(td_path)}
+            orig_load = daemon.load_config
+            orig_save = daemon.save_config
+            daemon.load_config = lambda: cfg
+            daemon.save_config = lambda c: cfg.update(c)
+            stop_ev = threading.Event()
+            dstate = daemon.DaemonState(cfg, db, stop_event=stop_ev)
+            ui_srv = daemon.start_ui_server(dstate)
+            try:
+                conn = http.client.HTTPConnection("127.0.0.1", ui_port, timeout=3)
+                conn.request("POST", "/api/pair/start", body=json.dumps({"host": "127.0.0.1", "macName": "TestMac"}).encode("utf-8"), headers={"Content-Type": "application/json", "Connection": "close"})
+                pr = json.loads(conn.getresponse().read().decode("utf-8"))
+                conn.close()
+                self.assertTrue(pr["ok"])
+                self.assertEqual(pr["requestId"], "pair-1")
+
+                conn = http.client.HTTPConnection("127.0.0.1", ui_port, timeout=3)
+                conn.request("POST", "/api/pair/poll", body=json.dumps({"host": "127.0.0.1", "requestId": "pair-1"}).encode("utf-8"), headers={"Content-Type": "application/json", "Connection": "close"})
+                pl = json.loads(conn.getresponse().read().decode("utf-8"))
+                conn.close()
+                self.assertTrue(pl["approved"])
+                self.assertEqual(cfg["token"], "new-tok-999")
+
+                conn = http.client.HTTPConnection("127.0.0.1", ui_port, timeout=3)
+                conn.request("POST", "/api/continuity/s25-screen/input", body=json.dumps({"action": "tap", "x": 0.4, "y": 0.6}).encode("utf-8"), headers={"Content-Type": "application/json", "Connection": "close"})
+                inp = json.loads(conn.getresponse().read().decode("utf-8"))
+                conn.close()
+                self.assertTrue(inp["ok"])
+                self.assertEqual(seen[-1][1], "/api/v1/continuity/screen/input")
+            finally:
+                stop_ev.set()
+                dstate.continuity.close_all()
+                ui_srv.shutdown()
+                ui_srv.server_close()
+                phone_srv.shutdown()
+                phone_srv.server_close()
+                daemon.load_config = orig_load
+                daemon.save_config = orig_save
+                db.conn.close()
+
 
 if __name__ == "__main__":
     unittest.main()

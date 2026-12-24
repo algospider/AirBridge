@@ -2,6 +2,17 @@
 
 All notable changes to **AirBridge** follow [Semantic Versioning](https://semver.org/).
 
+## [3.2.0] - 2026-12-24
+
+### Added
+- **Zero-USB 1-Tap Wireless Pairing**: Scan local Wi-Fi from Mac (`Discover` mDNS + parallel ARP), click your phone, and tap **Approve** on the 6-digit confirmation prompt (`PairApprovalActivity`) — no USB cable, no ADB, and no manual hex token copy-paste.
+- **Zero-USB Wi-Fi S25 Screen Mirror & Touch Control**: Native macOS `S25MirrorWindow` backed by Android `MediaProjection` (`S25ScreenService`) + `AccessibilityService` (`AirBridgeControlService`) supporting mouse click/drag-swipe, trackpad scroll, text input, and `Back` / `Home` / `Recents` / `Notifs` / `Lock` without USB debugging.
+- **S25 Camera & Mic Everywhere on Mac**: Built a continuous in-memory `FrameBroadcaster` with CoreGraphics placeholder JPEG frames behind `http://127.0.0.1:8789/phone-cam.mjpg` (eliminating OBS FFmpeg `-5 Input/output error` hangs), persistent auto-reconnecting `PhoneMediaClient`, stateful `Use Everywhere (OBS Cam)` toggle + Camera Extension readiness indicator, and live `BlackHole 2ch` audio output hot-switching + `.command` installer.
+
+### Fixed
+- **S25 Camera2 & Microphone Stability**: Dynamically selected native `SCALER_STREAM_CONFIGURATION_MAP` JPEG output resolution (`<= 1280x960`) on Galaxy S25, switched `AudioRecord` to `AudioSource.MIC`, declared `FOREGROUND_SERVICE_MEDIA_PLAYBACK` + `MEDIA_PROJECTION`, and added real-time `"media_bridge"` SSE state pushes so Mac streams attach immediately after **Allow Stream** approval.
+- **Clean Stop / Quit & Notification Deduplication**: Stopped OBS Virtual Camera helpers (`AirBridge-S25-Cam`), closed `S25MirrorWindow`, and stopped `S25ScreenService` on Stop/Quit; suppressed ongoing progress/background Android notifications and 10-second duplicate reposts across Android & macOS.
+
 ## [3.1.1] - 2026-12-24
 
 ### Fixed

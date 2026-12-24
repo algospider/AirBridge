@@ -291,6 +291,35 @@ class PhoneClient:
     def continuity_note_push(self, origin: str, text: str) -> Dict[str, Any]:
         return self._api_post("/api/v1/continuity/note", {"origin": origin, "text": text})
 
+    def continuity_status(self) -> Dict[str, Any]:
+        return self._api_get("/api/v1/continuity/status", timeout=4.0)
+
+    def continuity_screen_start(self) -> Dict[str, Any]:
+        return self._api_post("/api/v1/continuity/screen/start", {}, timeout=6.0)
+
+    def continuity_screen_stop(self, timeout: float = 2.0) -> Dict[str, Any]:
+        return self._api_post("/api/v1/continuity/screen/stop", {}, timeout=timeout)
+
+    def continuity_screen_input(self, payload: Dict[str, Any]) -> Dict[str, Any]:
+        return self._api_post("/api/v1/continuity/screen/input", payload, timeout=3.0)
+
+    def pair_request(self, mac_name: str, code: str) -> Dict[str, Any]:
+        body = json.dumps({"macName": mac_name, "code": code}).encode("utf-8")
+        req = urllib.request.Request(
+            f"{self.base_url}/api/v1/pair/request",
+            data=body,
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with self._open(req, timeout=5.0) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+
+    def pair_status(self, request_id: str) -> Dict[str, Any]:
+        qs = urllib.parse.urlencode({"id": request_id})
+        req = urllib.request.Request(f"{self.base_url}/api/v1/pair/status?{qs}", method="GET")
+        with self._open(req, timeout=4.0) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+
     def download_file_bytes(self, remote_path: str) -> bytes:
         qs = urllib.parse.urlencode({"path": remote_path})
         req = urllib.request.Request(f"{self.base_url}/api/v1/file?{qs}", headers=self._headers(), method="GET")

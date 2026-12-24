@@ -15,6 +15,7 @@ import com.algospider.airbridge.AirBridgeApp
 import com.algospider.airbridge.R
 import com.algospider.airbridge.config.BridgeConfig
 import com.algospider.airbridge.config.MacPeerInfo
+import com.algospider.airbridge.continuity.AirBridgeControlService
 import com.algospider.airbridge.continuity.AirBridgeNotificationListener
 import com.algospider.airbridge.continuity.CallBridge
 import com.algospider.airbridge.continuity.ContinuityCameraActivity
@@ -23,7 +24,9 @@ import com.algospider.airbridge.continuity.HandoffDispatcher
 import com.algospider.airbridge.continuity.MediaConsentActivity
 import com.algospider.airbridge.continuity.RingAlarmActivity
 import com.algospider.airbridge.continuity.S25MediaService
+import com.algospider.airbridge.continuity.S25ScreenService
 import com.algospider.airbridge.continuity.SmsBridge
+import com.algospider.airbridge.continuity.WirelessPairManager
 import com.algospider.airbridge.saf.MacDocumentsProvider
 import org.json.JSONArray
 import org.json.JSONObject
@@ -159,7 +162,8 @@ class BridgeServer(
                 val queryParams = parseQuery(rawQuery)
 
                 val isHealth = method == "GET" && rawPath == "/health"
-                val authorized = isHealth || isAuthorized(headers)
+                val isPublicPair = rawPath == "/api/v1/pair/request" || rawPath == "/api/v1/pair/status"
+                val authorized = isHealth || isPublicPair || isAuthorized(headers)
 
                 val isChunked = headers["transfer-encoding"]?.contains("chunked", ignoreCase = true) == true
                 val contentLength = headers["content-length"]?.toLongOrNull() ?: 0L
@@ -494,23 +498,81 @@ class BridgeServer(
                 }
             }
 
+            "/api/v1/pair/request" -> {
+                val body = readBodyBytes(input, isChunked, contentLength)
+                val obj = try {
+                    JSONObject(String(body, StandardCharsets.UTF_8))
+                } catch (_: Throwable) {
+                    JSONObject()
+                }
+                val (session, err) = WirelessPairManager.createRequest(
+                    context,
+                    obj.optString("macName", "Mac"),
+                    obj.optString("code", "")
+                )
+                if (session == null) {
+                    sendJson(output, 429, JSONObject().put("ok", false).put("error", err ?: "Rate limited").toString(), keepAlive)
+                } else {
+                    sendJson(
+                        output,
+                        200,
+                        JSONObject()
+                            .put("ok", true)
+                            .put("requestId", session.id)
+                            .put("code", session.code)
+                            .put("model", Build.MODEL)
+                            .toString(),
+                        keepAlive
+                    )
+                }
+            }
+
+            "/api/v1/pair/status" -> {
+                drainBody(input, isChunked, contentLength)
+                val reqId = query["id"].orEmpty()
+                val (status, pairedToken, err) = WirelessPairManager.pollStatus(context, reqId)
+                val out = JSONObject()
+                    .put("ok", status == "approved" || status == "pending")
+                    .put("status", status)
+                    .put("approved", status == "approved")
+                if (pairedToken != null) {
+                    out.put("token", pairedToken)
+                    out.put("model", Build.MODEL)
+                    out.put("ip", BridgeConfig.getWifiIpAddress(context))
+                    out.put("port", port)
+                }
+                if (err != null) out.put("error", err)
+                sendJson(output, 200, out.toString(), keepAlive)
+            }
+
             "/api/v1/continuity/status" -> {
                 drainBody(input, isChunked, contentLength)
                 ContinuityHub.refreshPermissions(context)
-                val p = ContinuityHub.state.value.permissions
+                val s = ContinuityHub.state.value
+                val p = s.permissions
                 val nm = context.getSystemService(NotificationManager::class.java)
                 val dndOn = nm != null && nm.currentInterruptionFilter != NotificationManager.INTERRUPTION_FILTER_ALL
                 val resp = JSONObject()
                     .put("ok", true)
                     .put("dndEnabled", dndOn)
-                    .put("activeNotifications", ContinuityHub.state.value.activeNotificationsCount)
-                    .put("ringing", ContinuityHub.state.value.ringingActive)
+                    .put("activeNotifications", s.activeNotificationsCount)
+                    .put("ringing", s.ringingActive)
+                    .put("mediaBridgeState", JSONObject()
+                        .put("s25CameraStreaming", s.s25CameraStreaming)
+                        .put("s25MicStreaming", s.s25MicStreaming)
+                        .put("s25ScreenStreaming", s.s25ScreenStreaming)
+                        .put("facing", s.s25CameraFacing)
+                        .put("torch", s.s25Torch)
+                        .put("zoom", s.s25Zoom.toDouble())
+                    )
                     .put("permissions", JSONObject()
                         .put("notificationAccess", p.notificationAccess)
                         .put("smsAccess", p.smsAccess)
                         .put("contactsAccess", p.contactsAccess)
                         .put("phoneAndCallsAccess", p.phoneAndCallsAccess)
                         .put("cameraAccess", p.cameraAccess)
+                        .put("micAccess", p.micAccess)
+                        .put("accessibilityControl", p.accessibilityControl)
                         .put("dndPolicyAccess", p.dndPolicyAccess)
                         .put("clipboardImeEnabled", p.clipboardImeEnabled)
                     )
@@ -835,6 +897,98 @@ class BridgeServer(
                         }
                     }
                 } catch (_: Throwable) {
+                }
+            }
+
+            "/api/v1/continuity/screen/start" -> {
+                drainBody(input, isChunked, contentLength)
+                if (ContinuityHub.state.value.s25ScreenStreaming) {
+                    sendJson(output, 200, JSONObject().put("ok", true).put("streaming", true).toString(), keepAlive)
+                } else {
+                    val prompted = S25ScreenService.promptStart(context)
+                    sendJson(
+                        output,
+                        202,
+                        JSONObject()
+                            .put("ok", prompted)
+                            .put("needsApproval", true)
+                            .put("error", "Tap 'Start now' / Allow on your Galaxy S25 screen to mirror wirelessly (no USB)")
+                            .toString(),
+                        keepAlive
+                    )
+                }
+            }
+
+            "/api/v1/continuity/screen/stop" -> {
+                drainBody(input, isChunked, contentLength)
+                S25ScreenService.stop(context)
+                sendJson(output, 200, JSONObject().put("ok", true).put("streaming", false).toString(), keepAlive)
+            }
+
+            "/api/v1/continuity/screen/frame" -> {
+                drainBody(input, isChunked, contentLength)
+                val jpeg = S25ScreenService.latestFrame
+                if (jpeg == null) {
+                    sendJson(output, 503, JSONObject().put("error", "S25 screen stream not active").toString(), keepAlive)
+                } else {
+                    sendBytes(output, 200, "OK", jpeg, "image/jpeg", keepAlive)
+                }
+            }
+
+            "/api/v1/continuity/screen/stream" -> {
+                drainBody(input, isChunked, contentLength)
+                val hdr = "HTTP/1.1 200 OK\r\nContent-Type: multipart/x-mixed-replace; boundary=airbridgeframe\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n"
+                output.write(hdr.toByteArray(StandardCharsets.US_ASCII))
+                output.flush()
+                var lastSeq = -1L
+                try {
+                    while (running.get()) {
+                        val (seq, frame) = S25ScreenService.waitNextFrame(lastSeq, 800L)
+                        if (frame != null && seq != lastSeq) {
+                            lastSeq = seq
+                            val partHdr = "--airbridgeframe\r\nContent-Type: image/jpeg\r\nContent-Length: ${frame.size}\r\n\r\n"
+                            output.write(partHdr.toByteArray(StandardCharsets.US_ASCII))
+                            output.write(frame)
+                            output.write("\r\n".toByteArray(StandardCharsets.US_ASCII))
+                            output.flush()
+                        } else if (!ContinuityHub.state.value.s25ScreenStreaming && frame == null) {
+                            Thread.sleep(200)
+                        }
+                    }
+                } catch (_: Throwable) {
+                }
+            }
+
+            "/api/v1/continuity/screen/input" -> {
+                val body = readBodyBytes(input, isChunked, contentLength)
+                val obj = try {
+                    JSONObject(String(body, StandardCharsets.UTF_8))
+                } catch (_: Throwable) {
+                    JSONObject()
+                }
+                val (ok, detail) = AirBridgeControlService.performRemoteInput(
+                    action = obj.optString("action", "tap"),
+                    x = obj.optDouble("x", 0.5).toFloat(),
+                    y = obj.optDouble("y", 0.5).toFloat(),
+                    x2 = obj.optDouble("x2", 0.5).toFloat(),
+                    y2 = obj.optDouble("y2", 0.5).toFloat(),
+                    dx = obj.optDouble("dx", 0.0).toFloat(),
+                    dy = obj.optDouble("dy", 0.0).toFloat(),
+                    text = obj.optString("text", "")
+                )
+                if (!ok && detail == "ACCESSIBILITY_REQUIRED") {
+                    sendJson(
+                        output,
+                        403,
+                        JSONObject()
+                            .put("ok", false)
+                            .put("permissionRequired", "ACCESSIBILITY_SERVICE")
+                            .put("error", "Enable AirBridge Touch Control in S25 Settings -> Accessibility -> Installed apps (no USB needed)")
+                            .toString(),
+                        keepAlive
+                    )
+                } else {
+                    sendJson(output, if (ok) 200 else 400, JSONObject().put("ok", ok).put("detail", detail).toString(), keepAlive)
                 }
             }
 

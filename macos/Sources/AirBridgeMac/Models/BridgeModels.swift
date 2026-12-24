@@ -181,6 +181,24 @@ struct RecentPhotoDTO: Identifiable, Codable {
     let thumbBase64: String
 }
 
+struct MediaBridgeStateDTO: Codable {
+    let s25CameraStreaming: Bool
+    let s25MicStreaming: Bool
+    let s25ScreenStreaming: Bool
+    let facing: String?
+    let torch: Bool?
+    let zoom: Double?
+}
+
+struct DiscoveredPhoneDTO: Identifiable, Codable {
+    var id: String { host }
+    let host: String
+    let port: Int
+    let model: String
+    let manufacturer: String
+    let android: String
+}
+
 struct ContinuitySnapshotDTO: Codable {
     var clipboard: ClipboardItemDTO?
     var clipboardHistory: [ClipboardItemDTO]
@@ -191,6 +209,7 @@ struct ContinuitySnapshotDTO: Codable {
     var lastHandoff: HandoffItemDTO?
     var lastCameraCapture: CameraCaptureDTO?
     var phoneTelemetry: PhoneTelemetryDTO?
+    var mediaBridgeState: MediaBridgeStateDTO?
     var sharedNote: SharedNoteDTO?
     var recentEvents: [ContinuityEventLogDTO]?
     var settings: ContinuitySettingsDTO?

@@ -190,6 +190,8 @@ class S25MediaService : Service() {
         val cm = getSystemService(CameraManager::class.java) ?: return
         val targetLens = if (facing == "front") CameraCharacteristics.LENS_FACING_FRONT else CameraCharacteristics.LENS_FACING_BACK
         var chosenId: String? = null
+        var chosenWidth = 1280
+        var chosenHeight = 720
         for (id in cm.cameraIdList) {
             val chars = cm.getCameraCharacteristics(id)
             if (chars.get(CameraCharacteristics.LENS_FACING) == targetLens) {
@@ -197,12 +199,22 @@ class S25MediaService : Service() {
                 sensorOrientation = chars.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 90
                 sensorRect = chars.get(CameraCharacteristics.SENSOR_INFO_ACTIVE_ARRAY_SIZE)
                 maxZoom = (chars.get(CameraCharacteristics.SCALER_AVAILABLE_MAX_DIGITAL_ZOOM) ?: 4.0f).coerceAtLeast(1.0f)
+                val map = chars.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
+                val sizes = map?.getOutputSizes(ImageFormat.JPEG).orEmpty()
+                val best = sizes
+                    .filter { it.width <= 1280 && it.height <= 960 && it.width >= 640 && it.height >= 480 }
+                    .maxByOrNull { it.width * it.height }
+                    ?: sizes.minByOrNull { kotlin.math.abs(it.width - 1280) + kotlin.math.abs(it.height - 720) }
+                if (best != null) {
+                    chosenWidth = best.width
+                    chosenHeight = best.height
+                }
                 break
             }
         }
         val camId = chosenId ?: cm.cameraIdList.firstOrNull() ?: return
 
-        val reader = ImageReader.newInstance(960, 720, ImageFormat.JPEG, 2)
+        val reader = ImageReader.newInstance(chosenWidth, chosenHeight, ImageFormat.JPEG, 2)
         reader.setOnImageAvailableListener({ r ->
             val img = try {
                 r.acquireLatestImage()
@@ -343,7 +355,7 @@ class S25MediaService : Service() {
                 AudioFormat.ENCODING_PCM_16BIT
             ).coerceAtLeast(4096)
             val recorder = AudioRecord(
-                MediaRecorder.AudioSource.VOICE_COMMUNICATION,
+                MediaRecorder.AudioSource.MIC,
                 sampleRate,
                 AudioFormat.CHANNEL_IN_MONO,
                 AudioFormat.ENCODING_PCM_16BIT,
@@ -467,16 +479,30 @@ class S25MediaService : Service() {
     private fun currentCameraEnabled(): Boolean = cameraDevice != null || camThread != null
 
     private fun syncUiState() {
+        val camOn = currentCameraEnabled()
+        val micOn = micRunning.get()
         ContinuityHub.updateState {
             it.copy(
-                s25CameraStreaming = currentCameraEnabled(),
-                s25MicStreaming = micRunning.get(),
+                s25CameraStreaming = camOn,
+                s25MicStreaming = micOn,
                 s25CameraFacing = currentFacing,
                 s25Torch = currentTorch,
                 s25Zoom = currentZoom,
                 macMicListening = macMicListening.get()
             )
         }
+        val screenOn = ContinuityHub.state.value.s25ScreenStreaming
+        ContinuityHub.sendEventToMac(
+            this,
+            "media_bridge",
+            org.json.JSONObject()
+                .put("s25CameraStreaming", camOn)
+                .put("s25MicStreaming", micOn)
+                .put("s25ScreenStreaming", screenOn)
+                .put("facing", currentFacing)
+                .put("torch", currentTorch)
+                .put("zoom", currentZoom.toDouble())
+        )
     }
 
     private fun maybeStopSelf() {

@@ -30,6 +30,7 @@ final class BridgeViewModel: ObservableObject {
         lastHandoff: nil,
         lastCameraCapture: nil,
         phoneTelemetry: nil,
+        mediaBridgeState: nil,
         sharedNote: nil,
         recentEvents: [],
         settings: nil,
@@ -68,6 +69,12 @@ final class BridgeViewModel: ObservableObject {
     @Published var newNumberInput: String = ""
     @Published var contactSearch: String = ""
     @Published var showNewSmsSheet: Bool = false
+    @Published var discoveredPhones: [DiscoveredPhoneDTO] = []
+    @Published var discoveringPhones: Bool = false
+    @Published var wirelessPairCode: String?
+    @Published var wirelessPairHost: String?
+    @Published var wirelessPairRequestId: String?
+    @Published var obsVirtualCamRunning: Bool = false
 
     private let baseURL = URL(string: "http://127.0.0.1:8765")!
     private let session: URLSession = {
@@ -76,12 +83,14 @@ final class BridgeViewModel: ObservableObject {
         return URLSession(configuration: cfg)
     }()
     private var timer: Timer?
+    private var pairPollTimer: Timer?
     private var childDaemon: Process?
     @Published var isShuttingDown: Bool = false
     private(set) var teardownCompleted: Bool = false
     private var shutdownCompletions: [() -> Void] = []
     private var sseTask: Task<Void, Never>?
     private var deliveredNotifKeys = Set<String>()
+    private var deliveredNotifFingerprints: [String: (String, Date)] = [:]
 
     let clipboardMonitor = MacClipboardMonitor()
     let notificationBridge = MacNotificationBridge()
@@ -113,8 +122,24 @@ final class BridgeViewModel: ObservableObject {
         clipboardMonitor.start { [weak self] kind, text, imgB64, mime in
             self?.pushMacClipboard(kind: kind, text: text, imageBase64: imgB64, mime: mime)
         }
+        mediaHost.onLoopbackCameraRequested = { [weak self] in
+            Task { @MainActor in
+                guard let self, !self.isShuttingDown, self.status?.paused != true else { return }
+                if !self.s25CameraRequested {
+                    self.s25CameraRequested = true
+                    self.syncS25MediaStreams()
+                }
+                if !self.phoneMedia.phoneCameraActive {
+                    self.phoneMedia.startPhoneCameraStream()
+                }
+            }
+        }
+        phoneMedia.onCameraFrame = { [weak mediaHost] jpg in
+            mediaHost?.publishPhoneCameraFrame(jpg)
+        }
         mediaHost.start()
         phoneMedia.refreshAudioDevices()
+        obsVirtualCamRunning = ObsAndAudioBridge.isAirBridgeObsRunning()
         startDaemonIfNeeded()
         refresh()
         startContinuityStream()
@@ -259,8 +284,13 @@ final class BridgeViewModel: ObservableObject {
                let notif = try? JSONDecoder().decode(PhoneNotificationDTO.self, from: pd) {
                 continuity.notifications.removeAll { $0.key == notif.key }
                 continuity.notifications.insert(notif, at: 0)
-                if !deliveredNotifKeys.contains(notif.key) {
+                let fp = "\(notif.title)\0\(notif.text)\0\(notif.bigText ?? "")"
+                let now = Date()
+                let prev = deliveredNotifFingerprints[notif.key]
+                let unchangedRecent = prev.map { $0.0 == fp && now.timeIntervalSince($0.1) < 12.0 } ?? false
+                if !deliveredNotifKeys.contains(notif.key) && !unchangedRecent {
                     deliveredNotifKeys.insert(notif.key)
+                    deliveredNotifFingerprints[notif.key] = (fp, now)
                     notificationBridge.deliverPhoneNotification(notif)
                 }
             }
@@ -274,6 +304,7 @@ final class BridgeViewModel: ObservableObject {
             if let p = rawObj["payload"] as? [String: Any], let key = p["key"] as? String {
                 continuity.notifications.removeAll { $0.key == key }
                 deliveredNotifKeys.remove(key)
+                deliveredNotifFingerprints.removeValue(forKey: key)
                 notificationBridge.removeNotification(key: key)
             }
         case "call_state":
@@ -372,6 +403,21 @@ final class BridgeViewModel: ObservableObject {
                let pd = try? JSONSerialization.data(withJSONObject: p),
                let tel = try? JSONDecoder().decode(PhoneTelemetryDTO.self, from: pd) {
                 continuity.phoneTelemetry = tel
+            }
+        case "media_bridge":
+            if let p = rawObj["payload"],
+               let pd = try? JSONSerialization.data(withJSONObject: p),
+               let mb = try? JSONDecoder().decode(MediaBridgeStateDTO.self, from: pd) {
+                continuity.mediaBridgeState = mb
+                if mb.s25CameraStreaming && s25CameraRequested && !phoneMedia.phoneCameraActive {
+                    phoneMedia.startPhoneCameraStream()
+                }
+                if mb.s25MicStreaming && s25MicRequested && !phoneMedia.phoneMicActive {
+                    phoneMedia.startPhoneMicStream()
+                }
+                if mb.s25ScreenStreaming && S25MirrorWindowController.shared.isOpen {
+                    S25MirrorWindowController.shared.vm.nudgeConnect()
+                }
             }
         case "note":
             if let p = rawObj["payload"],
@@ -591,7 +637,16 @@ final class BridgeViewModel: ObservableObject {
         }
     }
 
+    func openWirelessMirror() {
+        mirrorFeedback = nil
+        S25MirrorWindowController.shared.openWindow(deviceName: status?.config.device_name ?? "Galaxy S25")
+    }
+
     func launchMirror(mode: String = "display", facing: String = "back", turnScreenOff: Bool = false) {
+        if mode == "display" && !turnScreenOff {
+            openWirelessMirror()
+            return
+        }
         mirrorFeedback = "Launching \(mode == "camera" ? "Continuity Camera" : "Galaxy S25 Mirror")..."
         postJson(path: "api/continuity/mirror/launch", body: [
             "mode": mode,
@@ -611,6 +666,7 @@ final class BridgeViewModel: ObservableObject {
         macMediaPerms = MacMediaPermissionHelper.current()
         phoneMedia.refreshAudioDevices()
         obsCamState = ObsAndAudioBridge.obsExtensionStatus()
+        obsVirtualCamRunning = ObsAndAudioBridge.isAirBridgeObsRunning()
     }
 
     func toggleS25Camera() {
@@ -679,15 +735,27 @@ final class BridgeViewModel: ObservableObject {
         }
     }
 
+    func toggleObsExternalCam() {
+        if obsVirtualCamRunning || ObsAndAudioBridge.isAirBridgeObsRunning() {
+            ObsAndAudioBridge.stopAirBridgeObs()
+            obsVirtualCamRunning = false
+            mirrorFeedback = "Stopped External Virtual Camera"
+            obsCamState = ObsAndAudioBridge.obsExtensionStatus()
+        } else {
+            launchObsExternalCam()
+        }
+    }
+
     func launchObsExternalCam() {
         if !s25CameraRequested {
             s25CameraRequested = true
             syncS25MediaStreams()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { [weak self] in
-                self?.phoneMedia.startPhoneCameraStream()
-            }
+        }
+        if !phoneMedia.phoneCameraActive {
+            phoneMedia.startPhoneCameraStream()
         }
         let res = ObsAndAudioBridge.launchObsVirtualCam()
+        obsVirtualCamRunning = res.ok
         mirrorFeedback = res.message
         obsCamState = ObsAndAudioBridge.obsExtensionStatus()
     }
@@ -845,9 +913,13 @@ final class BridgeViewModel: ObservableObject {
     }
 
     private func stopAllLocalServicesForIdleOrExit() {
+        cancelWirelessPair()
         clipboardMonitor.stop()
         phoneMedia.stopPhoneCameraStream()
         phoneMedia.stopPhoneMicStream()
+        S25MirrorWindowController.shared.close()
+        ObsAndAudioBridge.stopAirBridgeObs()
+        obsVirtualCamRunning = false
         s25CameraRequested = false
         s25MicRequested = false
         s25Torch = false
@@ -922,6 +994,97 @@ final class BridgeViewModel: ObservableObject {
                 }
             } else {
                 self.connectFeedback = "Daemon unavailable"
+            }
+        }
+    }
+
+    func discoverPhonesOnWifi() {
+        discoveringPhones = true
+        connectFeedback = "Scanning Wi-Fi for Galaxy S25..."
+        var req = URLRequest(url: baseURL.appendingPathComponent("api/discover"))
+        req.timeoutInterval = 8.0
+        session.dataTask(with: req) { [weak self] data, _, err in
+            guard let self else { return }
+            Task { @MainActor in
+                self.discoveringPhones = false
+                if let data,
+                   let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+                   let arr = obj["phones"],
+                   let pd = try? JSONSerialization.data(withJSONObject: arr),
+                   let phones = try? JSONDecoder().decode([DiscoveredPhoneDTO].self, from: pd) {
+                    self.discoveredPhones = phones
+                    if let first = phones.first, self.connectHostInput.trimmingCharacters(in: .whitespaces).isEmpty {
+                        self.connectHostInput = first.host
+                    }
+                    self.connectFeedback = phones.isEmpty
+                        ? "No phone found yet — open AirBridge on Galaxy S25 on the same Wi-Fi"
+                        : "Found \(phones.count) device(s) on Wi-Fi — click Pair Wirelessly"
+                } else {
+                    self.connectFeedback = err?.localizedDescription ?? "Discovery failed"
+                }
+            }
+        }.resume()
+    }
+
+    func startWirelessPair(host: String) {
+        cancelWirelessPair()
+        let trimmedHost = host.trimmingCharacters(in: .whitespacesAndNewlines)
+        connectFeedback = "Sending 1-tap pair request to phone..."
+        var body: [String: Any] = ["macName": Host.current().localizedName ?? "Mac"]
+        if !trimmedHost.isEmpty { body["host"] = trimmedHost }
+        postJson(path: "api/pair/start", body: body) { [weak self] data in
+            guard let self else { return }
+            guard let data,
+                  let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                self.connectFeedback = "Daemon unavailable"
+                return
+            }
+            guard obj["ok"] as? Bool == true,
+                  let reqId = obj["requestId"] as? String,
+                  let pairHost = obj["host"] as? String,
+                  let code = obj["code"] as? String else {
+                self.connectFeedback = (obj["error"] as? String) ?? "Phone did not accept pair request"
+                return
+            }
+            self.wirelessPairRequestId = reqId
+            self.wirelessPairHost = pairHost
+            self.wirelessPairCode = code
+            self.connectHostInput = pairHost
+            self.connectFeedback = "Approve pairing on your Galaxy S25 (Code: \(code))"
+            self.pairPollTimer = Timer.scheduledTimer(withTimeInterval: 1.2, repeats: true) { [weak self] _ in
+                Task { @MainActor in self?.pollWirelessPair() }
+            }
+        }
+    }
+
+    func cancelWirelessPair() {
+        pairPollTimer?.invalidate()
+        pairPollTimer = nil
+        wirelessPairCode = nil
+        wirelessPairRequestId = nil
+        wirelessPairHost = nil
+    }
+
+    private func pollWirelessPair() {
+        guard let reqId = wirelessPairRequestId, let pairHost = wirelessPairHost else {
+            cancelWirelessPair()
+            return
+        }
+        postJson(path: "api/pair/poll", body: ["host": pairHost, "requestId": reqId]) { [weak self] data in
+            guard let self,
+                  let data,
+                  let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
+            if obj["approved"] as? Bool == true {
+                self.cancelWirelessPair()
+                self.connectTokenInput = ""
+                self.showConnectSheet = false
+                self.connectFeedback = "Paired wirelessly with \(obj["model"] as? String ?? "Galaxy S25")!"
+                self.refresh()
+                self.loadDualFiles()
+                self.refreshContinuityState()
+            } else if let status = obj["status"] as? String, status == "denied" || status == "expired" {
+                self.cancelWirelessPair()
+                self.connectFeedback = status == "denied" ? "Pairing declined on Galaxy S25" : "Pairing code expired — try again"
             }
         }
     }

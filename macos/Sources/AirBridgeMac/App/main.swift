@@ -116,7 +116,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         window.makeKeyAndOrderFront(nil)
     }
 
-    @objc private func mirrorPhone() { viewModel.launchMirror(mode: "display") }
+    @objc private func mirrorPhone() { viewModel.openWirelessMirror() }
     @objc private func openPhone() { viewModel.openFinderPhone() }
     @objc private func togglePause() { viewModel.togglePause() }
     @objc private func quitCompletely() { viewModel.shutdownAndQuit() }

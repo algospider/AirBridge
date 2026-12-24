@@ -26,6 +26,7 @@ class AirBridgeNotificationListener : NotificationListenerService() {
 
     private val activeSbn = ConcurrentHashMap<String, StatusBarNotification>()
     private val iconCache = ConcurrentHashMap<String, String>()
+    private val recentPostFingerprints = ConcurrentHashMap<String, Pair<String, Long>>()
     private var mediaSessionManager: MediaSessionManager? = null
     private var activeMediaController: MediaController? = null
     private var sessionListener: MediaSessionManager.OnActiveSessionsChangedListener? = null
@@ -62,9 +63,23 @@ class AirBridgeNotificationListener : NotificationListenerService() {
         val n = sbn.notification ?: return
         val isGroupSummary = (n.flags and Notification.FLAG_GROUP_SUMMARY) != 0
         val hasMedia = n.extras?.containsKey(Notification.EXTRA_MEDIA_SESSION) == true
-        if (!ContinuityModels.shouldMirrorNotification(pkg, packageName, isGroupSummary, hasMedia, emptySet())) {
+        val hasReply = n.actions?.any { it.remoteInputs?.isNotEmpty() == true } == true
+        val isOngoingBg = ((n.flags and Notification.FLAG_ONGOING_EVENT) != 0 && !hasReply && !sbn.isClearable) ||
+            n.category == Notification.CATEGORY_PROGRESS
+        if (!ContinuityModels.shouldMirrorNotification(pkg, packageName, isGroupSummary, hasMedia, emptySet(), isOngoingBg)) {
             return
         }
+        val extras = n.extras ?: Bundle.EMPTY
+        val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
+        val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
+        if (title.isBlank() && text.isBlank()) return
+        val fp = "$title\u0000$text"
+        val now = System.currentTimeMillis()
+        val prev = recentPostFingerprints[sbn.key]
+        if (prev != null && prev.first == fp && (now - prev.second) < 10_000L) {
+            return
+        }
+        recentPostFingerprints[sbn.key] = fp to now
         activeSbn[sbn.key] = sbn
         updateActiveCount()
         ContinuityHub.sendEventToMac(this, "notification", serializeNotification(sbn))
@@ -72,6 +87,7 @@ class AirBridgeNotificationListener : NotificationListenerService() {
 
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
         if (sbn == null) return
+        recentPostFingerprints.remove(sbn.key)
         if (activeSbn.remove(sbn.key) != null) {
             updateActiveCount()
             ContinuityHub.sendEventToMac(
@@ -98,7 +114,10 @@ class AirBridgeNotificationListener : NotificationListenerService() {
             val n = sbn.notification ?: continue
             val isGroupSummary = (n.flags and Notification.FLAG_GROUP_SUMMARY) != 0
             val hasMedia = n.extras?.containsKey(Notification.EXTRA_MEDIA_SESSION) == true
-            if (!ContinuityModels.shouldMirrorNotification(sbn.packageName.orEmpty(), packageName, isGroupSummary, hasMedia, emptySet())) {
+            val hasReply = n.actions?.any { it.remoteInputs?.isNotEmpty() == true } == true
+            val isOngoingBg = ((n.flags and Notification.FLAG_ONGOING_EVENT) != 0 && !hasReply && !sbn.isClearable) ||
+                n.category == Notification.CATEGORY_PROGRESS
+            if (!ContinuityModels.shouldMirrorNotification(sbn.packageName.orEmpty(), packageName, isGroupSummary, hasMedia, emptySet(), isOngoingBg)) {
                 continue
             }
             activeSbn[sbn.key] = sbn

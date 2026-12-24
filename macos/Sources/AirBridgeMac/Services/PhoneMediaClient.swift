@@ -67,9 +67,18 @@ final class PhoneMediaClient: ObservableObject {
     @Published var phoneMicActive: Bool = false
     @Published var isRecordingMic: Bool = false
     @Published var outputDevices: [MacAudioOutputDevice] = []
-    @Published var selectedOutputDeviceId: AudioDeviceID = 0
+    @Published var selectedOutputDeviceId: AudioDeviceID = 0 {
+        didSet {
+            if phoneMicActive && oldValue != selectedOutputDeviceId {
+                startPhoneMicStream()
+            }
+        }
+    }
     @Published var mediaStatusMessage: String?
 
+    var onCameraFrame: ((Data) -> Void)?
+    private var keepCameraAlive = false
+    private var keepMicAlive = false
     private var lastJpegData: Data?
     private var camTask: Task<Void, Never>?
     private var micTask: Task<Void, Never>?
@@ -104,7 +113,9 @@ final class PhoneMediaClient: ObservableObject {
     }
 
     func startPhoneCameraStream() {
-        stopPhoneCameraStream()
+        camTask?.cancel()
+        camTask = nil
+        keepCameraAlive = true
         guard let cfg = loadTokenAndHost(),
               let url = URL(string: "http://\(cfg.host):\(cfg.port)/api/v1/continuity/camera/stream") else {
             mediaStatusMessage = "Phone not connected"
@@ -114,20 +125,23 @@ final class PhoneMediaClient: ObservableObject {
         mediaStatusMessage = nil
         camTask = Task { [weak self] in
             guard let self else { return }
-            var attempts = 0
-            while !Task.isCancelled && attempts < 4 {
-                attempts += 1
-                var req = URLRequest(url: url)
-                req.setValue(cfg.token, forHTTPHeaderField: "X-AirBridge-Token")
+            while !Task.isCancelled && self.keepCameraAlive {
+                guard let latestCfg = await MainActor.run(body: { self.loadTokenAndHost() }),
+                      let streamUrl = URL(string: "http://\(latestCfg.host):\(latestCfg.port)/api/v1/continuity/camera/stream") else {
+                    try? await Task.sleep(nanoseconds: 1_000_000_000)
+                    continue
+                }
+                var req = URLRequest(url: streamUrl)
+                req.setValue(latestCfg.token, forHTTPHeaderField: "X-AirBridge-Token")
                 req.timeoutInterval = 300
                 do {
                     let (bytes, _) = try await self.session.bytes(for: req)
                     var iter = bytes.makeAsyncIterator()
-                    while !Task.isCancelled {
+                    while !Task.isCancelled && self.keepCameraAlive {
                         var contentLen = -1
                         var sawHeader = false
-                        while !Task.isCancelled {
-                            guard let line = try await Self.readLine(&iter) else { return }
+                        while !Task.isCancelled && self.keepCameraAlive {
+                            guard let line = try await Self.readLine(&iter) else { throw URLError(.networkConnectionLost) }
                             if line.isEmpty {
                                 if sawHeader { break }
                                 continue
@@ -144,15 +158,15 @@ final class PhoneMediaClient: ObservableObject {
                             frame.append(b)
                         }
                         if frame.count == contentLen, let img = NSImage(data: frame) {
-                            attempts = 0
                             await MainActor.run {
                                 self.lastJpegData = frame
                                 self.phoneCameraImage = img
+                                self.onCameraFrame?(frame)
                             }
                         }
                     }
                 } catch {
-                    try? await Task.sleep(nanoseconds: 500_000_000)
+                    try? await Task.sleep(nanoseconds: 850_000_000)
                 }
             }
             if !Task.isCancelled {
@@ -161,12 +175,15 @@ final class PhoneMediaClient: ObservableObject {
                 }
             }
         }
+        _ = url
     }
 
     func stopPhoneCameraStream() {
+        keepCameraAlive = false
         camTask?.cancel()
         camTask = nil
         phoneCameraActive = false
+        phoneCameraImage = nil
     }
 
     func snapPhoneCameraToClipboard() {
@@ -181,10 +198,16 @@ final class PhoneMediaClient: ObservableObject {
     }
 
     func startPhoneMicStream() {
-        stopPhoneMicStream()
+        micTask?.cancel()
+        micTask = nil
+        playerNode?.stop()
+        audioEngine?.stop()
+        playerNode = nil
+        audioEngine = nil
+        keepMicAlive = true
         refreshAudioDevices()
         guard let cfg = loadTokenAndHost(),
-              let url = URL(string: "http://\(cfg.host):\(cfg.port)/api/v1/continuity/mic/stream") else {
+              let _ = URL(string: "http://\(cfg.host):\(cfg.port)/api/v1/continuity/mic/stream") else {
             mediaStatusMessage = "Phone not connected"
             return
         }
@@ -214,23 +237,31 @@ final class PhoneMediaClient: ObservableObject {
 
         micTask = Task { [weak self] in
             guard let self else { return }
-            var req = URLRequest(url: url)
-            req.setValue(cfg.token, forHTTPHeaderField: "X-AirBridge-Token")
-            req.timeoutInterval = 300
-            do {
-                let (bytes, _) = try await self.session.bytes(for: req)
-                var iter = bytes.makeAsyncIterator()
-                var pcmBuf = Data(capacity: 3840)
-                while !Task.isCancelled {
-                    guard let b = try await iter.next() else { break }
-                    pcmBuf.append(b)
-                    if pcmBuf.count >= 1920 { // 20ms mono 48kHz 16-bit
-                        let chunk = pcmBuf
-                        pcmBuf.removeAll(keepingCapacity: true)
-                        self.enqueuePcmChunk(chunk, srcFmt: srcFmt, floatFmt: floatFmt, node: node)
-                    }
+            while !Task.isCancelled && self.keepMicAlive {
+                guard let latestCfg = await MainActor.run(body: { self.loadTokenAndHost() }),
+                      let url = URL(string: "http://\(latestCfg.host):\(latestCfg.port)/api/v1/continuity/mic/stream") else {
+                    try? await Task.sleep(nanoseconds: 1_000_000_000)
+                    continue
                 }
-            } catch {
+                var req = URLRequest(url: url)
+                req.setValue(latestCfg.token, forHTTPHeaderField: "X-AirBridge-Token")
+                req.timeoutInterval = 300
+                do {
+                    let (bytes, _) = try await self.session.bytes(for: req)
+                    var iter = bytes.makeAsyncIterator()
+                    var pcmBuf = Data(capacity: 3840)
+                    while !Task.isCancelled && self.keepMicAlive {
+                        guard let b = try await iter.next() else { break }
+                        pcmBuf.append(b)
+                        if pcmBuf.count >= 1920 {
+                            let chunk = pcmBuf
+                            pcmBuf.removeAll(keepingCapacity: true)
+                            self.enqueuePcmChunk(chunk, srcFmt: srcFmt, floatFmt: floatFmt, node: node)
+                        }
+                    }
+                } catch {
+                    try? await Task.sleep(nanoseconds: 850_000_000)
+                }
             }
             if !Task.isCancelled {
                 await MainActor.run { self.stopPhoneMicStream() }
@@ -258,6 +289,7 @@ final class PhoneMediaClient: ObservableObject {
     }
 
     func stopPhoneMicStream() {
+        keepMicAlive = false
         stopWavRecording()
         micTask?.cancel()
         micTask = nil

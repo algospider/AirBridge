@@ -21,7 +21,7 @@ Download the latest binaries directly from **[GitHub Releases](https://github.co
 | **Android 10+** | `AirBridge-Android-v*-release.apk` | Signed APK with WebDAV server, SAF Files provider, tile, and widget |
 | **Core CLI** | `airbridge-core-v*.tar.gz` | Standalone `airbridge_core` package + scripts |
 
-> First-time setup pairs macOS and Android with a 32-character shared token — drag `AirBridge.app` from the `.dmg`, enter your phone IP (or click **Auto Discover**) and paste the Pair Token directly in **Connect**, or run `./scripts/bootstrap-usb.sh` once over USB.
+> **Zero-USB First-Time Setup**: Drag `AirBridge.app` from the `.dmg`, click **Connect → Scan Wi-Fi**, select your phone, and tap **Approve** on the 6-digit prompt on Galaxy S25. No USB debugging or ADB required! *(Optional `./scripts/bootstrap-usb.sh` remains available if preferred.)*
 
 ---
 
@@ -30,8 +30,8 @@ Download the latest binaries directly from **[GitHub Releases](https://github.co
 - **Full Continuity Suite (macOS ↔ Galaxy S25)**
   - **Universal Clipboard**: Real-time text & image clipboard sync between Mac (`NSPasteboard`) and S25 (foreground sync, Quick Settings Tile `Sync Clip to Mac`, Share Sheet, and optional `AirBridge Clipboard Bridge` IME) with SHA-256 loop prevention.
   - **Notifications, Messages & Calls**: Mirror phone notifications with icons and inline `RemoteInput` replies to macOS Notification Center; read/reply to SMS threads, search contacts, and place/answer/decline calls directly from Mac.
-  - **Bidirectional Display & Control**: Mirror and control S25 on Mac (`scrcpy`), or mirror or extend (`CGVirtualDisplay` 2nd monitor) your Mac's `ScreenCaptureKit` display + system audio onto S25 (`MacRemoteDisplayActivity`) with touch, trackpad, scroll, zoom, and `CGEvent` keyboard/shortcut control.
-  - **Cross-Device Camera & Microphone**: Stream S25 Camera2 live to Mac (`1x–3x` zoom, front/back flip, torch, clipboard snapshots, `http://127.0.0.1:8789/phone-cam.mjpg` OBS Virtual Camera integration) and 48 kHz S25 mic audio to Mac output/`BlackHole 2ch` virtual mic + WAV recorder, or stream Mac camera & mic live to S25.
+  - **Bidirectional Display & Control (Zero USB)**: Mirror and control your Galaxy S25 wirelessly on Mac (`MediaProjection` + `AccessibilityService` in native `S25MirrorWindow` with click, swipe, scroll, typing, and nav keys), or mirror/extend (`CGVirtualDisplay` 2nd monitor) your Mac's `ScreenCaptureKit` display + system audio onto S25 (`MacRemoteDisplayActivity`) with touch, trackpad, scroll, zoom, and `CGEvent` keyboard/shortcut control.
+  - **Cross-Device Camera & Microphone Everywhere on Mac**: Stream S25 Camera2 live to Mac (`1x–3x` zoom, front/back flip, torch, clipboard snapshots) and expose it to Zoom, Meet, Chrome, FaceTime, and Photo Booth via the local `http://127.0.0.1:8789/phone-cam.mjpg` broadcaster + **OBS Virtual Camera**; route 48 kHz S25 mic audio to Mac speakers or **BlackHole 2ch** Virtual Mic + WAV recorder, or stream Mac camera & mic live to S25.
   - **Handoff, AirDrop, Shared Notes, Media & Photos**: Bidirectional URL/browser-tab handoff, drag-and-drop AirDrop, Android Share Sheet (`AirBridge to Mac`), shared notes scratchpad, Recent S25 Photos browser, Now Playing media controls, Find My S25 alarm + Ping Mac, and Menu Bar Continuity companion.
 - **Dual Real-Time Wireless Storage (No Duplicate Copies)**
   - **Mac → Phone**: Mount live Android storage natively in Finder at `~/Phone` over loopback-authenticated **WebDAV Class 2** (streaming 128 KB chunks cleanly without buffering multi-GB videos in RAM), or browse/transfer individual files manually in **Dual Files** with shared **A-Z / Newest / Largest** sorting.
@@ -107,7 +107,7 @@ cd AirBridge
 ```bash
 airbridge status              # Phone telemetry, LAN IP, and ~/Phone Finder mount status
 airbridge connect [ip]        # Auto-discover or manually connect to phone IP
-airbridge discover            # Discover phone on Wi-Fi (mDNS / ADB / parallel ARP)
+airbridge discover            # Discover phone on Wi-Fi (mDNS / parallel ARP, zero USB)
 airbridge sync [--dry-run]    # Run or preview incremental 3-way folder sync
 airbridge mount               # Mount phone storage wirelessly in Finder (~/Phone)
 airbridge unmount             # Unmount ~/Phone Finder volume
